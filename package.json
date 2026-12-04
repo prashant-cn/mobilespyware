@@ -1,0 +1,22 @@
+{
+  "name": "screenshots-uploader-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Screenshots Uploader workspace managed with PM2",
+  "scripts": {
+    "start": "pm2 start ecosystem.config.cjs",
+    "stop": "pm2 stop ecosystem.config.cjs",
+    "restart": "pm2 restart ecosystem.config.cjs",
+    "delete": "pm2 delete ecosystem.config.cjs",
+    "status": "pm2 status",
+    "logs": "pm2 logs",
+    "test:backend": "node backend/testing/test_admin.js",
+    "test:dialogs": "node frontend/testing/test_modern_dialogs.cjs",
+    "test:notifications": "node backend/testing/test_notifications.js && node frontend/testing/test_notifications_ui.cjs",
+    "test:navigation": "node frontend/testing/test_navigation_url.cjs",
+    "test:filters": "node frontend/testing/test_tab_filters.cjs",
+    "test:auth-media": "node backend/testing/test_auth_media.js",
+    "test:secret-exchange": "node backend/testing/test_secret_exchange.js",
+    "test:all": "node backend/testing/test_admin.js && node backend/testing/test_notifications.js && node backend/testing/test_auth_media.js && node backend/testing/test_secret_exchange.js && node frontend/testing/test_nested_devices.cjs && node frontend/testing/test_modern_dialogs.cjs && node frontend/testing/test_notifications_ui.cjs && node frontend/testing/test_navigation_url.cjs && node frontend/testing/test_tab_filters.cjs"
+  }
+}

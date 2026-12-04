@@ -1,0 +1,30 @@
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "node testing/test_nested_devices.cjs",
+    "test:ui": "node testing/test_admin_ui.cjs",
+    "test:features": "node testing/test_super_admin_features.cjs",
+    "test:dialogs": "node testing/test_modern_dialogs.cjs",
+    "test:notifications": "node testing/test_notifications_ui.cjs"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "oxlint": "^1.81.0",
+    "playwright": "^1.64.1",
+    "vite": "^8.3.0"
+  }
+}

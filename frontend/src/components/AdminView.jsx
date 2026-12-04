@@ -1,0 +1,1935 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  ShieldCheck,
+  UsersThree,
+  Images,
+  HardDrives,
+  Key,
+  MagnifyingGlass,
+  ArrowClockwise,
+  Trash,
+  Funnel,
+  DeviceMobile,
+  Sparkle,
+  Eye,
+  CalendarBlank,
+  FileArrowDown,
+  CheckCircle,
+  WarningCircle,
+  ArrowLeft,
+  KeyReturn,
+  Prohibit,
+  UserGear,
+  Clock,
+  ChartLineUp,
+  FolderOpen,
+  Bell,
+  Copy,
+  Check,
+  Package
+} from '@phosphor-icons/react';
+import { api, getMediaUrl } from '../services/api';
+import { useAuth } from '../services/AuthContext';
+import { useDialog } from '../services/DialogContext';
+import { useRouter } from '../services/RouterContext';
+
+export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
+  const { user } = useAuth();
+  const { confirm, alert: showAlert } = useDialog();
+  const { currentPath, searchParams, navigate } = useRouter();
+  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+
+  // Sub tab: 'users' | 'keys' | 'devices' | 'screenshots' | 'overview'
+  // Synced with activeTab from parent ('admin-users', 'admin-devices', 'admin-screenshots', 'admin-overview')
+  const [stats, setStats] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [devices, setDevices] = useState([]);
+  const [allKeys, setAllKeys] = useState([]);
+  const [screenshots, setScreenshots] = useState([]);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 30, totalPages: 1 });
+  const [loading, setLoading] = useState(true);
+  const [actionNotice, setActionNotice] = useState(null);
+
+  // User details modal for API keys
+  const [selectedUserForKeys, setSelectedUserForKeys] = useState(null);
+  const [userKeys, setUserKeys] = useState([]);
+  const [keysLoading, setKeysLoading] = useState(false);
+
+  // Device explorer hierarchical folder state:
+  // Level 1: selectedUserForDevices === null && selectedDevice === null -> Users Directory
+  // Level 2: selectedUserForDevices !== null && selectedDevice === null -> That User's Devices
+  // Level 3: selectedDevice !== null -> That Device's Screenshots & Notifications
+  const [selectedUserForDevices, setSelectedUserForDevices] = useState(null);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [deviceSearchQuery, setDeviceSearchQuery] = useState('');
+  const [deviceScreenshotTypeFilter, setDeviceScreenshotTypeFilter] = useState('');
+
+  // Device explorer drill-down state
+  const [selectedDevice, setSelectedDevice] = useState(null); // When non-null, drill into device screenshots
+  const [deviceScreenshots, setDeviceScreenshots] = useState([]);
+  const [deviceLoading, setDeviceLoading] = useState(false);
+  const [deviceScreenshotsTotal, setDeviceScreenshotsTotal] = useState(null);
+  const [deviceScreenshotsPagination, setDeviceScreenshotsPagination] = useState(null);
+
+  // Device explorer drill-down sub-tab (Level 3): 'screenshots' | 'notifications'
+  const [deviceSubTab, setDeviceSubTab] = useState('screenshots');
+  const [deviceNotifications, setDeviceNotifications] = useState([]);
+  const [deviceNotificationsLoading, setDeviceNotificationsLoading] = useState(false);
+  const [deviceNotificationSearch, setDeviceNotificationSearch] = useState('');
+  const [deviceNotificationPackageFilter, setDeviceNotificationPackageFilter] = useState('');
+  const [deviceNotificationsTotal, setDeviceNotificationsTotal] = useState(null);
+  const [adminCopiedId, setAdminCopiedId] = useState(null);
+
+  // Unique notification packages inside active device
+  const adminNotificationPackages = useMemo(() => {
+    const pkgs = new Set((deviceNotifications || []).map((n) => n.packageName).filter(Boolean));
+    return Array.from(pkgs).sort();
+  }, [deviceNotifications]);
+
+  // Filtered notifications matching search and package filter
+  const filteredAdminNotifications = useMemo(() => {
+    return (deviceNotifications || []).filter((n) => {
+      if (deviceNotificationPackageFilter && n.packageName !== deviceNotificationPackageFilter) {
+        return false;
+      }
+      if (deviceNotificationSearch.trim()) {
+        const term = deviceNotificationSearch.toLowerCase().trim();
+        const matchesContent = n.content && n.content.toLowerCase().includes(term);
+        const matchesPackage = n.packageName && n.packageName.toLowerCase().includes(term);
+        const matchesDevice = n.deviceId && n.deviceId.toLowerCase().includes(term);
+        if (!matchesContent && !matchesPackage && !matchesDevice) return false;
+      }
+      return true;
+    });
+  }, [deviceNotifications, deviceNotificationSearch, deviceNotificationPackageFilter]);
+
+  // Filters for global uploads
+  const [search, setSearch] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [selectedType, setSelectedType] = useState('');
+  const [selectedDeviceId, setSelectedDeviceId] = useState('');
+
+  const showNotice = (msg, type = 'success') => {
+    setActionNotice({ msg, type });
+    setTimeout(() => setActionNotice(null), 3500);
+  };
+
+  // 1. Fetch Stats & Users
+  const fetchOverviewData = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const [statsRes, usersRes] = await Promise.all([
+        api.adminGetStats(),
+        api.adminGetUsers()
+      ]);
+      if (statsRes.success) setStats(statsRes.stats);
+      if (usersRes.success) setUsers(usersRes.users);
+    } catch (err) {
+      console.error('Failed to load admin stats:', err);
+      showNotice(err.message || 'Failed to load platform data', 'error');
+    }
+  }, [isAdmin]);
+
+  // 2. Fetch Devices
+  const fetchDevices = useCallback(async (uid = selectedUserId) => {
+    if (!isAdmin) return;
+    try {
+      const res = await api.adminGetDevices({ userId: uid });
+      if (res.success) setDevices(res.devices);
+    } catch (err) {
+      console.error('Failed to load devices:', err);
+    }
+  }, [isAdmin, selectedUserId]);
+
+  // 3. Fetch All API Keys
+  const fetchAllKeys = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await api.adminGetAllApiKeys();
+      if (res.success) setAllKeys(res.keys);
+    } catch (err) {
+      console.error('Failed to load all API keys:', err);
+    }
+  }, [isAdmin]);
+
+  // 4. Fetch Global Screenshots
+  const fetchScreenshots = useCallback(async (page = 1) => {
+    if (!isAdmin) return;
+    try {
+      const res = await api.adminGetScreenshots({
+        page,
+        limit: 30,
+        search,
+        userId: selectedUserId,
+        screenShotType: selectedType,
+        deviceId: selectedDeviceId
+      });
+      if (res.success) {
+        setScreenshots(res.screenshots);
+        if (res.pagination) setPagination(res.pagination);
+      }
+    } catch (err) {
+      console.error('Failed to load global screenshots:', err);
+    }
+  }, [isAdmin, search, selectedUserId, selectedType, selectedDeviceId]);
+
+  // 5. Fetch Device-Specific Screenshots (Drill-down)
+  const fetchDeviceScreenshots = useCallback(async (device, filterType = '', page = 1) => {
+    if (!isAdmin || !device) return;
+    setDeviceLoading(true);
+    try {
+      const res = await api.adminGetScreenshots({
+        page,
+        limit: 50,
+        userId: device.userId,
+        deviceId: device.deviceId,
+        screenShotType: filterType || undefined
+      });
+      if (res.success) {
+        setDeviceScreenshots(res.screenshots || []);
+        if (res.pagination) {
+          setDeviceScreenshotsTotal(res.pagination.total);
+          setDeviceScreenshotsPagination(res.pagination);
+        } else {
+          setDeviceScreenshotsTotal((res.screenshots || []).length);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load device screenshots:', err);
+    } finally {
+      setDeviceLoading(false);
+    }
+  }, [isAdmin]);
+
+  // 6. Fetch Device Notifications for Level 3
+  const fetchAdminDeviceNotifications = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceNotificationsLoading(true);
+    try {
+      const res = await api.adminGetNotifications({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 100
+      });
+      if (res.success) {
+        const notifs = res.notifications || res.data || [];
+        setDeviceNotifications(notifs);
+        if (res.pagination) {
+          setDeviceNotificationsTotal(res.pagination.total);
+        } else {
+          setDeviceNotificationsTotal(notifs.length);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load admin device notifications:', err);
+    } finally {
+      setDeviceNotificationsLoading(false);
+    }
+  }, [isAdmin]);
+
+  // Administrative delete notification
+  const handleAdminDeleteNotification = async (notificationId, preview) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Notification',
+      message: `Are you sure you want to permanently delete notification "${(preview || '').slice(0, 40)}..." as Super Admin?`,
+      confirmText: 'Purge Notification',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteNotification(notificationId);
+      if (res.success) {
+        showNotice('Notification purged permanently.');
+        setDeviceNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+        setDeviceNotificationsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Failed to delete notification: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Initial load
+  useEffect(() => {
+    if (isAdmin) {
+      setLoading(true);
+      Promise.all([fetchOverviewData(), fetchDevices(), fetchAllKeys(), fetchScreenshots(1)])
+        .finally(() => setLoading(false));
+    }
+  }, [isAdmin, fetchOverviewData, fetchDevices, fetchAllKeys, fetchScreenshots]);
+
+  // Handle opening user's API keys modal
+  const handleOpenUserKeys = async (u) => {
+    setSelectedUserForKeys(u);
+    setKeysLoading(true);
+    try {
+      const res = await api.adminGetUserApiKeys(u.id);
+      if (res.success) setUserKeys(res.keys);
+    } catch (err) {
+      showNotice(err.message || 'Failed to fetch user keys', 'error');
+    } finally {
+      setKeysLoading(false);
+    }
+  };
+
+  // Revoke user API key
+  const handleRevokeKey = async (keyId, keyName) => {
+    const ok = await confirm({
+      title: 'Revoke User API Key',
+      message: `Are you sure you want to permanently revoke API key "${keyName || 'this key'}"? Any integration using this key will immediately stop working.`,
+      confirmText: 'Revoke Key',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminRevokeApiKey(keyId);
+      if (res.success) {
+        showNotice('API Key revoked successfully.');
+        // Refresh local user keys and all keys
+        if (selectedUserForKeys) {
+          setUserKeys(prev => prev.filter(k => k.id !== keyId));
+        }
+        fetchAllKeys();
+        fetchOverviewData();
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Revocation Failed',
+        message: 'Failed to revoke API key: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Delete User
+  const handleDeleteUser = async (u) => {
+    const ok = await confirm({
+      title: 'Delete User Account',
+      message: `DANGER: Are you sure you want to permanently delete user "${u.name} (${u.email})" and all their screenshots, devices, and API keys? This action cannot be undone.`,
+      confirmText: 'Delete User',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteUser(u.id);
+      if (res.success) {
+        showNotice(res.message || 'User deleted successfully.');
+        fetchOverviewData();
+        fetchDevices();
+        fetchScreenshots(1);
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Delete Failed',
+        message: 'Delete failed: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Toggle Role
+  const handleToggleRole = async (u) => {
+    const newRole = u.role === 'admin' ? 'user' : 'admin';
+    const ok = await confirm({
+      title: 'Change User Role',
+      message: `Are you sure you want to change the role for ${u.name} to "${newRole.toUpperCase()}"?`,
+      confirmText: `Set Role to ${newRole.toUpperCase()}`,
+      cancelText: 'Cancel',
+      variant: newRole === 'admin' ? 'primary' : 'warning',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminUpdateUserRole(u.id, newRole);
+      if (res.success) {
+        showNotice(`Role updated to ${newRole.toUpperCase()}.`);
+        fetchOverviewData();
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Role Update Failed',
+        message: 'Role update failed: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Administrative screenshot delete
+  const handleAdminDeleteScreenshot = async (id, originalName) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Screenshot',
+      message: `Are you sure you want to permanently delete "${originalName || 'this screenshot'}" across the system as Super Admin?`,
+      confirmText: 'Purge Screenshot',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteScreenshot(id);
+      if (res.success) {
+        showNotice('Screenshot permanently purged across system.');
+        fetchScreenshots(pagination.page);
+        if (selectedDevice) {
+          setDeviceScreenshots(prev => prev.filter(s => s.id !== id));
+          setDeviceScreenshotsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+        }
+        fetchOverviewData();
+        if (selectedUserForDevices) {
+          fetchDevices(selectedUserForDevices.id);
+        } else {
+          fetchDevices();
+        }
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Delete failed: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Synchronize Level 1 / Level 2 / Level 3 state from URL query parameters
+  useEffect(() => {
+    if (currentPath !== '/admin/devices') return;
+
+    const urlUserId = searchParams.get('userId');
+    const urlDeviceId = searchParams.get('deviceId');
+    const urlTab = searchParams.get('tab') === 'notifications' ? 'notifications' : 'screenshots';
+
+    if (urlUserId) {
+      const foundUser = (users || []).find((u) => String(u.id) === String(urlUserId)) || {
+        id: urlUserId,
+        name: 'User #' + urlUserId,
+        email: ''
+      };
+      setSelectedUserForDevices(foundUser);
+      setDeviceLoading(true);
+      fetchDevices(urlUserId).finally(() => setDeviceLoading(false));
+
+      if (urlDeviceId) {
+        const foundDevice = (devices || []).find((d) => d.deviceId === urlDeviceId) || {
+          deviceId: urlDeviceId,
+          userId: urlUserId,
+          displayName: urlDeviceId
+        };
+        setSelectedDevice(foundDevice);
+        setDeviceSubTab(urlTab);
+        fetchDeviceScreenshots(foundDevice, deviceScreenshotTypeFilter);
+        // Pre-fetch device notifications immediately upon entering device folder
+        fetchAdminDeviceNotifications(foundDevice);
+      } else {
+        setSelectedDevice(null);
+        setDeviceSubTab('screenshots');
+        setDeviceScreenshots([]);
+        setDeviceScreenshotsTotal(null);
+        setDeviceScreenshotsPagination(null);
+        setDeviceNotifications([]);
+        setDeviceNotificationsTotal(null);
+      }
+    } else {
+      setSelectedUserForDevices(null);
+      setSelectedDevice(null);
+      setDeviceSubTab('screenshots');
+      setDeviceScreenshots([]);
+      setDeviceScreenshotsTotal(null);
+      setDeviceScreenshotsPagination(null);
+      setDeviceNotifications([]);
+      setDeviceNotificationsTotal(null);
+      fetchDevices();
+    }
+  }, [currentPath, searchParams, users]);
+
+  // Synchronize selectedUserId from URL in admin-screenshots
+  useEffect(() => {
+    if (currentPath !== '/admin/screenshots') return;
+    const urlUserId = searchParams.get('userId') || '';
+    if (urlUserId !== selectedUserId) {
+      setSelectedUserId(urlUserId);
+      fetchScreenshots(1);
+    }
+  }, [currentPath, searchParams]);
+
+  // Level 1 -> Level 2: Navigate into a user's device folder
+  const handleSelectUserForDevices = (u) => {
+    navigate('/admin/devices?userId=' + encodeURIComponent(u.id));
+  };
+
+  // Level 2 -> Level 1: Back to all users
+  const handleBackToUsers = () => {
+    navigate('/admin/devices');
+  };
+
+  // Level 2 -> Level 3: Navigate into a device's screenshots & notifications
+  const handleSelectDevice = (device) => {
+    const uid = device.userId || selectedUserForDevices?.id;
+    navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(device.deviceId));
+  };
+
+  // Level 3 -> Level 2: Back to user's devices
+  const handleBackToDevices = () => {
+    const uid = selectedUserForDevices?.id || selectedDevice?.userId;
+    if (uid) {
+      navigate('/admin/devices?userId=' + encodeURIComponent(uid));
+    } else {
+      navigate('/admin/devices');
+    }
+  };
+
+  // Shortcut from Users & Keys table
+  const handleViewUserDevices = (u) => {
+    const uid = typeof u === 'object' && u !== null ? u.id : u;
+    navigate('/admin/devices?userId=' + encodeURIComponent(uid));
+  };
+
+  const handleViewUserScreenshots = (userId) => {
+    navigate('/admin/screenshots?userId=' + encodeURIComponent(userId));
+  };
+
+  if (!isAdmin) {
+    return null;
+  }
+
+  // Determine which subview to show based on activeTab
+  const currentView = activeTab || 'admin-users';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+      {/* Top Banner Notice */}
+      {actionNotice && (
+        <div style={{
+          padding: '12px 18px',
+          borderRadius: 'var(--radius-md)',
+          background: actionNotice.type === 'error' ? 'var(--danger-bg)' : 'rgba(16, 185, 129, 0.1)',
+          border: `1px solid ${actionNotice.type === 'error' ? 'var(--danger-border)' : 'rgba(16, 185, 129, 0.25)'}`,
+          color: actionNotice.type === 'error' ? 'var(--danger)' : '#10b981',
+          fontSize: '13px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px'
+        }}>
+          {actionNotice.type === 'error' ? <WarningCircle size={18} /> : <CheckCircle size={18} weight="fill" />}
+          <span>{actionNotice.msg}</span>
+        </div>
+      )}
+
+      {/* KPI Bento Strip (always visible on admin-overview and top of tabs) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+        {/* Total Users */}
+        <div className="stats-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Platform Users</span>
+            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(37, 99, 235, 0.1)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <UsersThree size={18} weight="bold" />
+            </div>
+          </div>
+          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+            {stats ? stats.totalUsers : '...'}
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Managed tenants
+          </div>
+        </div>
+
+        {/* Global Screenshots */}
+        <div className="stats-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Total Screenshots</span>
+            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Images size={18} weight="bold" />
+            </div>
+          </div>
+          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+            {stats ? stats.totalScreenshots : '...'}
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            {stats ? `${stats.todayCount} uploaded today` : 'Loading...'}
+          </div>
+        </div>
+
+        {/* Global Storage */}
+        <div className="stats-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Storage Consumed</span>
+            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(234, 88, 12, 0.1)', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <HardDrives size={18} weight="bold" />
+            </div>
+          </div>
+          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+            {stats ? stats.totalBytesFormatted : '...'}
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            Persistent storage volume
+          </div>
+        </div>
+
+        {/* Ingestion Split */}
+        <div className="stats-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Ingestion Types</span>
+            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(147, 51, 234, 0.1)', color: '#9333ea', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Sparkle size={18} weight="bold" />
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+            <span style={{ fontSize: '24px', fontWeight: 800, color: '#10b981' }}>{stats ? stats.autoCount : 0}</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Auto</span>
+            <span style={{ color: 'var(--border-subtle)', margin: '0 4px' }}>/</span>
+            <span style={{ fontSize: '24px', fontWeight: 800, color: '#2563eb' }}>{stats ? stats.manualCount : 0}</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Manual</span>
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+            {stats ? `${stats.activeKeys} active API keys` : 'Ingestion pipeline'}
+          </div>
+        </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* VIEW: Users & API Keys Management (`admin-users`)                         */}
+      {/* ========================================================================= */}
+      {currentView === 'admin-users' && (
+        <div className="bezel-tray">
+          <div className="bezel-core" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>User Accounts Directory</h3>
+                <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Manage developers, inspect their devices, and revoke their API keys.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  onClick={() => { fetchOverviewData(); fetchDevices(); }}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <ArrowClockwise size={15} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Developer</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Role</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Captures</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Storage</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>API Keys</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Last Upload</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => {
+                    const isSuper = u.role === 'admin' || u.role === 'super_admin';
+                    return (
+                      <tr key={u.id} style={{ borderBottom: '1px solid var(--border-subtle)' }} className="table-row-hover">
+                        <td style={{ padding: '14px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: isSuper ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                              color: '#ffffff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 700,
+                              fontSize: '14px'
+                            }}>
+                              {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{u.name}</div>
+                              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{u.email}</div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td style={{ padding: '14px' }}>
+                          <span style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '3px 8px',
+                            borderRadius: '4px',
+                            background: isSuper ? 'rgba(234, 88, 12, 0.12)' : 'rgba(15, 23, 42, 0.06)',
+                            color: isSuper ? '#ea580c' : 'var(--text-secondary)',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em'
+                          }}>
+                            {u.role}
+                          </span>
+                        </td>
+
+                        <td style={{ padding: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          {u.screenshotCount}
+                        </td>
+
+                        <td style={{ padding: '14px', color: 'var(--text-secondary)' }}>
+                          {u.totalBytesFormatted}
+                        </td>
+
+                        <td style={{ padding: '14px' }}>
+                          <button
+                            onClick={() => handleOpenUserKeys(u)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                            title="Inspect and revoke API keys for this user"
+                          >
+                            <Key size={13} color="var(--accent)" />
+                            <span>{u.apiKeyCount} Keys</span>
+                          </button>
+                        </td>
+
+                        <td style={{ padding: '14px', color: 'var(--text-muted)', fontSize: '12px' }}>
+                          {u.lastUploadAt ? new Date(u.lastUploadAt).toLocaleString() : 'Never'}
+                        </td>
+
+                        <td style={{ padding: '14px', textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <button
+                              onClick={() => handleViewUserDevices(u)}
+                              className="btn btn-secondary btn-sm"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                              title="See devices and folders of this user"
+                            >
+                              <DeviceMobile size={14} color="var(--accent)" />
+                              <span>Devices</span>
+                            </button>
+
+                            <button
+                              onClick={() => handleViewUserScreenshots(u.id)}
+                              className="btn btn-secondary btn-sm"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                              title="View screenshots of this user"
+                            >
+                              <Eye size={14} />
+                              <span>Uploads</span>
+                            </button>
+
+                            {!isSuper && (
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="btn btn-ghost btn-sm"
+                                style={{ color: 'var(--danger)', padding: '6px' }}
+                                title="Delete user"
+                              >
+                                <Trash size={15} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* VIEW: User Devices Explorer & Folder Drill-down (`admin-devices`)         */}
+      {/* ========================================================================= */}
+      {currentView === 'admin-devices' && (
+        <div className="bezel-tray">
+          <div className="bezel-core" style={{ padding: '24px' }}>
+            {selectedDevice ? (
+              /* =================================================================== */
+              /* LEVEL 3: Screenshots of this specific device                        */
+              /* =================================================================== */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* Breadcrumb Header */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '16px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <button
+                      onClick={handleBackToDevices}
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <ArrowLeft size={14} />
+                      <span>Back to Devices</span>
+                    </button>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px' }}>
+                      <span
+                        onClick={handleBackToUsers}
+                        style={{ color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        title="Back to all users"
+                      >
+                        <UsersThree size={15} />
+                        <span>Users</span>
+                      </span>
+                      <span style={{ color: 'var(--text-muted)' }}>/</span>
+                      <span
+                        onClick={handleBackToDevices}
+                        style={{ color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }}
+                        title={`Back to ${selectedUserForDevices?.name || selectedDevice.userName}'s devices`}
+                      >
+                        {selectedUserForDevices?.name || selectedDevice.userName}
+                      </span>
+                      <span style={{ color: 'var(--text-muted)' }}>/</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {selectedDevice.displayName}
+                      </span>
+                      <span style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: 'rgba(37, 99, 235, 0.1)',
+                        color: 'var(--accent)',
+                        fontFamily: 'var(--font-mono)'
+                      }}>
+                        {selectedDevice.deviceId}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Level 3 Sub-tabs: Screenshots vs Notifications Received */}
+                <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId));
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'screenshots' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Images size={15} weight="bold" />
+                    <span>Screenshots ({deviceScreenshotsTotal !== null ? deviceScreenshotsTotal : (selectedDevice?.count ?? deviceScreenshots.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=notifications');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'notifications' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Bell size={15} weight="bold" />
+                    <span>Notifications Received ({deviceNotificationsTotal !== null ? deviceNotificationsTotal : (selectedDevice?.notificationsCount ?? deviceNotifications.length)})</span>
+                  </button>
+                </div>
+
+                {deviceSubTab === 'screenshots' ? (
+                  <>
+                    {/* Screenshots Filter Bar: All / Auto / Manual (Specific to Screenshots Tab) */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', background: 'var(--bg-subtle)', padding: '10px 14px', borderRadius: 'var(--radius-sm)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Capture Type:</span>
+                        <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-card)', padding: '3px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                          {[
+                            { id: '', label: 'All' },
+                            { id: 'auto', label: '⚡ Auto' },
+                            { id: 'manual', label: 'Manual' }
+                          ].map(typeTab => (
+                            <button
+                              key={typeTab.id}
+                              onClick={() => {
+                                setDeviceScreenshotTypeFilter(typeTab.id);
+                                fetchDeviceScreenshots(selectedDevice, typeTab.id, 1);
+                              }}
+                              className="btn btn-ghost btn-sm"
+                              style={{
+                                padding: '3px 12px',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                borderRadius: '4px',
+                                background: deviceScreenshotTypeFilter === typeTab.id ? 'var(--accent)' : 'transparent',
+                                color: deviceScreenshotTypeFilter === typeTab.id ? '#ffffff' : 'var(--text-muted)',
+                                boxShadow: deviceScreenshotTypeFilter === typeTab.id ? '0 1px 3px rgba(37,99,235,0.3)' : 'none'
+                              }}
+                            >
+                              {typeTab.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                          <b>{deviceScreenshotsTotal !== null ? deviceScreenshotsTotal : (selectedDevice?.count ?? deviceScreenshots.length)}</b> captures
+                        </span>
+                      </div>
+                    </div>
+                    {/* Screenshots of this device */}
+                    {deviceLoading ? (
+                      <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                        Loading screenshots for device {selectedDevice.displayName}...
+                      </div>
+                    ) : deviceScreenshots.length === 0 ? (
+                      <div style={{ textAlign: 'center', padding: '60px', background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                        <Images size={36} style={{ color: 'var(--text-dim)', marginBottom: '8px' }} />
+                        <p style={{ color: 'var(--text-muted)' }}>No screenshots found for this device{deviceScreenshotTypeFilter ? ` (${deviceScreenshotTypeFilter})` : ''}.</p>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
+                        {deviceScreenshots.map((item) => {
+                          const isAuto = item.screenShotType === 'auto';
+                          return (
+                            <div
+                              key={item.id}
+                              className="screenshot-card"
+                              style={{
+                                borderRadius: 'var(--radius-md)',
+                                overflow: 'hidden',
+                                border: '1px solid var(--border-subtle)',
+                                background: 'var(--bg-card)',
+                                display: 'flex',
+                                flexDirection: 'column'
+                              }}
+                            >
+                              <div
+                                onClick={() => onSelectScreenshot(item)}
+                                style={{
+                                  height: '180px',
+                                  background: 'var(--bg-subtle)',
+                                  cursor: 'pointer',
+                                  position: 'relative',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center'
+                                }}
+                              >
+                                <img
+                                  src={getMediaUrl(item.url)}
+                                  alt={item.title}
+                                  loading="lazy"
+                                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                />
+                                <div style={{ position: 'absolute', top: '8px', left: '8px' }}>
+                                  <span style={{
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                    padding: '2px 7px',
+                                    borderRadius: '4px',
+                                    background: isAuto ? 'rgba(16, 185, 129, 0.9)' : 'rgba(37, 99, 235, 0.9)',
+                                    color: '#ffffff',
+                                    textTransform: 'uppercase'
+                                  }}>
+                                    {item.screenShotType}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.title || item.originalName}
+                                </div>
+                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                                  <span>{item.sizeFormatted}</span>
+                                  <span>{new Date(item.createdAt).toLocaleDateString()}</span>
+                                </div>
+                                {item.packageName && (
+                                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '10.5px', color: 'var(--text-secondary)' }}>
+                                    {item.packageName}
+                                  </div>
+                                )}
+
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+                                  <button
+                                    onClick={() => onSelectScreenshot(item)}
+                                    className="btn btn-secondary btn-sm"
+                                    style={{ fontSize: '11.5px', padding: '4px 8px' }}
+                                  >
+                                    <Eye size={13} />
+                                    <span>Inspect</span>
+                                  </button>
+                                  <button
+                                    onClick={() => handleAdminDeleteScreenshot(item.id, item.originalName)}
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ color: 'var(--danger)', padding: '4px 8px' }}
+                                    title="Delete screenshot"
+                                  >
+                                    <Trash size={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Level 3 Pagination Controls if multiple pages */}
+                    {deviceScreenshotsPagination && deviceScreenshotsPagination.totalPages > 1 && (
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '20px' }}>
+                        <button
+                          onClick={() => fetchDeviceScreenshots(selectedDevice, deviceScreenshotTypeFilter, deviceScreenshotsPagination.page - 1)}
+                          disabled={deviceScreenshotsPagination.page <= 1}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Previous
+                        </button>
+                        <span style={{ display: 'flex', alignItems: 'center', padding: '0 12px', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                          Page {deviceScreenshotsPagination.page} of {deviceScreenshotsPagination.totalPages}
+                        </span>
+                        <button
+                          onClick={() => fetchDeviceScreenshots(selectedDevice, deviceScreenshotTypeFilter, deviceScreenshotsPagination.page + 1)}
+                          disabled={deviceScreenshotsPagination.page >= deviceScreenshotsPagination.totalPages}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  /* Notifications Sub-tab in Admin Level 3 */
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    {/* Search & Notification-Specific Filters Bar */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', background: 'var(--bg-subtle)', padding: '10px 14px', borderRadius: 'var(--radius-sm)' }}>
+                      <div style={{ position: 'relative', flex: 1, maxWidth: '360px' }}>
+                        <input
+                          type="text"
+                          value={deviceNotificationSearch}
+                          onChange={(e) => setDeviceNotificationSearch(e.target.value)}
+                          placeholder="Search received notifications..."
+                          style={{ width: '100%', paddingLeft: '34px', fontSize: '12.5px' }}
+                        />
+                        <MagnifyingGlass
+                          size={15}
+                          style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        {adminNotificationPackages.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Package size={15} color="var(--accent)" weight="bold" />
+                            <select
+                              value={deviceNotificationPackageFilter}
+                              onChange={(e) => setDeviceNotificationPackageFilter(e.target.value)}
+                              style={{ fontSize: '12px', padding: '5px 10px', minWidth: '150px' }}
+                            >
+                              <option value="">All Notification Apps ({adminNotificationPackages.length})</option>
+                              {adminNotificationPackages.map((pkg) => (
+                                <option key={pkg} value={pkg}>
+                                  {pkg}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        {(deviceNotificationSearch || deviceNotificationPackageFilter) && (
+                          <button
+                            onClick={() => {
+                              setDeviceNotificationSearch('');
+                              setDeviceNotificationPackageFilter('');
+                            }}
+                            className="btn-ghost"
+                            style={{ fontSize: '11px', color: 'var(--danger)', cursor: 'pointer' }}
+                          >
+                            Clear Filter
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => fetchAdminDeviceNotifications(selectedDevice)}
+                          className="btn btn-secondary btn-sm"
+                          disabled={deviceNotificationsLoading}
+                          style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                        >
+                          <ArrowClockwise size={13} className={deviceNotificationsLoading ? 'spin' : ''} />
+                          <span>Refresh</span>
+                        </button>
+                        <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                          <b>{filteredAdminNotifications.length}</b> notifications
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Notifications List */}
+                    {deviceNotificationsLoading ? (
+                      <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                        Loading notifications for device {selectedDevice.displayName}...
+                      </div>
+                    ) : filteredAdminNotifications.length === 0 ? (
+                      <div style={{ textAlign: 'center', padding: '60px', background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                        <Bell size={36} style={{ color: 'var(--text-dim)', marginBottom: '8px' }} />
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13.5px' }}>
+                          {deviceNotificationSearch || deviceNotificationPackageFilter
+                            ? 'No notifications match your search or app filter.'
+                            : 'No notifications received yet for this device.'}
+                        </p>
+                        {(deviceNotificationSearch || deviceNotificationPackageFilter) && (
+                          <button
+                            onClick={() => {
+                              setDeviceNotificationSearch('');
+                              setDeviceNotificationPackageFilter('');
+                            }}
+                            className="btn btn-secondary btn-sm"
+                            style={{ marginTop: '10px' }}
+                          >
+                            Clear Filter
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {filteredAdminNotifications.map((notif) => (
+                            <div
+                              key={notif.id}
+                              style={{
+                                padding: '14px 18px',
+                                borderRadius: 'var(--radius-md)',
+                                background: 'var(--bg-card)',
+                                border: '1px solid var(--border-subtle)',
+                                borderLeft: '4px solid var(--accent)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  {notif.packageName ? (
+                                    <span style={{
+                                      fontSize: '11px',
+                                      fontFamily: 'var(--font-mono)',
+                                      padding: '2px 8px',
+                                      borderRadius: '4px',
+                                      background: 'rgba(37, 99, 235, 0.1)',
+                                      color: 'var(--accent)',
+                                      fontWeight: 600
+                                    }}>
+                                      {notif.packageName}
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', padding: '2px 8px', borderRadius: '4px', background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}>
+                                      Default App
+                                    </span>
+                                  )}
+
+                                  <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <Clock size={13} />
+                                    {new Date(notif.createdAt).toLocaleString()}
+                                  </span>
+
+                                  {notif.apiKey?.name && (
+                                    <span style={{ fontSize: '11px', color: 'var(--text-dim)', background: 'var(--bg-subtle)', padding: '2px 6px', borderRadius: '4px' }}>
+                                      key: {notif.apiKey.name}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: 600,
+                                    color: notif.charLength > 280 ? 'var(--warning)' : 'var(--text-dim)',
+                                    background: 'var(--bg-subtle)',
+                                    padding: '2px 8px',
+                                    borderRadius: '10px'
+                                  }}>
+                                    {notif.charLength} / 300 chars
+                                  </span>
+
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(notif.content);
+                                      setAdminCopiedId(notif.id);
+                                      setTimeout(() => setAdminCopiedId(null), 2000);
+                                    }}
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ padding: '3px 8px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    title="Copy notification text"
+                                  >
+                                    {adminCopiedId === notif.id ? <Check size={13} color="#10b981" /> : <Copy size={13} />}
+                                    <span>{adminCopiedId === notif.id ? 'Copied' : 'Copy'}</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleAdminDeleteNotification(notif.id, notif.content)}
+                                    className="btn btn-ghost btn-sm"
+                                    style={{ color: 'var(--danger)', padding: '3px 8px' }}
+                                    title="Purge notification as Super Admin"
+                                  >
+                                    <Trash size={14} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div style={{
+                                fontSize: '13.5px',
+                                color: 'var(--text-primary)',
+                                lineHeight: 1.5,
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                background: 'var(--bg-subtle)',
+                                padding: '10px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--border-subtle)'
+                              }}>
+                                {notif.content}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : selectedUserForDevices ? (
+              /* =================================================================== */
+              /* LEVEL 2: Devices of the selected user                               */
+              /* =================================================================== */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* Breadcrumb Header */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '16px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <button
+                      onClick={handleBackToUsers}
+                      className="btn btn-secondary btn-sm"
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <ArrowLeft size={14} />
+                      <span>Back to Users</span>
+                    </button>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px' }}>
+                      <span
+                        onClick={handleBackToUsers}
+                        style={{ color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        title="Back to all users"
+                      >
+                        <UsersThree size={15} />
+                        <span>Users</span>
+                      </span>
+                      <span style={{ color: 'var(--text-muted)' }}>/</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {selectedUserForDevices.name}
+                      </span>
+                      <span style={{
+                        fontSize: '11px',
+                        color: 'var(--text-muted)',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: 'var(--bg-subtle)'
+                      }}>
+                        {selectedUserForDevices.email}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Device search & count */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                      <b>{devices.length}</b> {devices.length === 1 ? 'device folder' : 'device folders'}
+                    </span>
+                    <div style={{ position: 'relative', width: '220px' }}>
+                      <MagnifyingGlass size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
+                      <input
+                        type="text"
+                        placeholder="Filter user's devices..."
+                        value={deviceSearchQuery}
+                        onChange={(e) => setDeviceSearchQuery(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '6px 10px 6px 30px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-card)',
+                          color: 'var(--text-primary)',
+                          fontSize: '12px'
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {deviceLoading ? (
+                  <div style={{ textAlign: 'center', padding: '60px', color: 'var(--text-muted)' }}>
+                    Loading devices for {selectedUserForDevices.name}...
+                  </div>
+                ) : devices.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '60px', background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                    <DeviceMobile size={40} style={{ color: 'var(--text-dim)', marginBottom: '10px' }} />
+                    <h4 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-secondary)' }}>No device folders found</h4>
+                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      {selectedUserForDevices.name} has not uploaded any screenshots with device metadata yet.
+                    </p>
+                  </div>
+                ) : (
+                  (() => {
+                    const filteredDevices = devices.filter(d => {
+                      if (!deviceSearchQuery) return true;
+                      const q = deviceSearchQuery.toLowerCase();
+                      return (d.displayName || '').toLowerCase().includes(q) ||
+                             (d.deviceId || '').toLowerCase().includes(q) ||
+                             (d.brand || '').toLowerCase().includes(q) ||
+                             (d.model || '').toLowerCase().includes(q);
+                    });
+
+                    if (filteredDevices.length === 0) {
+                      return (
+                        <div style={{ textAlign: 'center', padding: '50px', color: 'var(--text-muted)' }}>
+                          No devices match "{deviceSearchQuery}".
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '18px' }}>
+                        {filteredDevices.map((d, index) => {
+                          return (
+                            <div
+                              key={`${d.userId}_${d.deviceId}_${index}`}
+                              onClick={() => handleSelectDevice(d)}
+                              className="device-folder-card"
+                              style={{
+                                border: d.isUnknown ? '1px dashed var(--border-subtle)' : '1px solid var(--border-subtle)',
+                                borderRadius: 'var(--radius-md)',
+                                padding: '18px',
+                                background: 'var(--bg-card)',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '14px',
+                                transition: 'all 0.15s ease'
+                              }}
+                            >
+                              {/* Folder Header */}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                  <div style={{
+                                    width: '42px',
+                                    height: '42px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    background: d.isUnknown ? 'rgba(100, 116, 139, 0.12)' : 'rgba(37, 99, 235, 0.1)',
+                                    color: d.isUnknown ? 'var(--text-secondary)' : 'var(--accent)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }}>
+                                    {d.isUnknown ? <FolderOpen size={22} weight="bold" /> : <DeviceMobile size={22} weight="bold" />}
+                                  </div>
+                                  <div>
+                                    <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                      {d.displayName}
+                                    </h4>
+                                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                      {d.deviceId}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <span style={{
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  padding: '3px 8px',
+                                  borderRadius: '4px',
+                                  background: 'var(--bg-subtle)',
+                                  color: 'var(--text-primary)'
+                                }}>
+                                  {d.count} shots
+                                </span>
+                              </div>
+
+                              {/* 4-cell Preview Mosaic */}
+                              <div style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(4, 1fr)',
+                                gap: '6px',
+                                height: '64px',
+                                background: 'var(--bg-subtle)',
+                                borderRadius: 'var(--radius-sm)',
+                                padding: '4px',
+                                overflow: 'hidden'
+                              }}>
+                                {(d.thumbnails || []).slice(0, 4).map((thumb) => (
+                                  <img
+                                    key={thumb.id}
+                                    src={getMediaUrl(thumb.url)}
+                                    alt=""
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      borderRadius: '3px'
+                                    }}
+                                  />
+                                ))}
+                                {(!d.thumbnails || d.thumbnails.length === 0) && (
+                                  <div style={{ gridColumn: 'span 4', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-dim)', fontSize: '11px' }}>
+                                    No preview images
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Footer */}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                                <span>Volume: <b>{d.totalBytesFormatted}</b></span>
+                                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Open Screenshots →</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            ) : (
+              /* =================================================================== */
+              /* LEVEL 1: Users Directory (Folder Structure)                         */
+              /* =================================================================== */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                  <div>
+                    <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>User Devices & Folder Explorer</h3>
+                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      Select a user folder to inspect all associated hardware devices and captured screenshots.
+                    </p>
+                  </div>
+
+                  {/* Search Users by Name or Email */}
+                  <div style={{ position: 'relative', width: '260px' }}>
+                    <MagnifyingGlass size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
+                    <input
+                      type="text"
+                      placeholder="Search users..."
+                      value={userSearchQuery}
+                      onChange={(e) => setUserSearchQuery(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px 8px 34px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-card)',
+                        color: 'var(--text-primary)',
+                        fontSize: '13px'
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Users Folders Grid */}
+                {(() => {
+                  const filteredUsers = users.filter(u => {
+                    if (!userSearchQuery) return true;
+                    const q = userSearchQuery.toLowerCase();
+                    return (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q);
+                  });
+
+                  if (filteredUsers.length === 0) {
+                    return (
+                      <div style={{ textAlign: 'center', padding: '60px', background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                        <UsersThree size={36} style={{ color: 'var(--text-dim)', marginBottom: '8px' }} />
+                        <p style={{ color: 'var(--text-muted)' }}>No users found matching "{userSearchQuery}".</p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '18px' }}>
+                      {filteredUsers.map((u) => {
+                        const isSuper = u.role === 'admin' || u.role === 'super_admin';
+                        return (
+                          <div
+                            key={u.id}
+                            onClick={() => handleSelectUserForDevices(u)}
+                            className="user-folder-card"
+                          >
+                            {/* Card Header */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div style={{
+                                  width: '42px',
+                                  height: '42px',
+                                  borderRadius: 'var(--radius-sm)',
+                                  background: isSuper ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                                  color: '#ffffff',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontWeight: 800,
+                                  fontSize: '16px'
+                                }}>
+                                  {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
+                                </div>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                      {u.name}
+                                    </h4>
+                                    <span style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      padding: '1px 6px',
+                                      borderRadius: '4px',
+                                      background: isSuper ? 'rgba(234, 88, 12, 0.15)' : 'rgba(37, 99, 235, 0.12)',
+                                      color: isSuper ? '#ea580c' : 'var(--accent)',
+                                      letterSpacing: '0.04em'
+                                    }}>
+                                      {u.role.toUpperCase()}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                    {u.email}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="user-folder-icon-box" style={{
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-subtle)',
+                                border: '1px solid var(--border-subtle)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'var(--text-secondary)',
+                                transition: 'all var(--transition-fast)'
+                              }}>
+                                <FolderOpen size={18} weight="bold" />
+                              </div>
+                            </div>
+
+                            {/* Metrics Strip */}
+                            <div style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(3, 1fr)',
+                              gap: '8px',
+                              background: 'var(--bg-subtle)',
+                              borderRadius: 'var(--radius-sm)',
+                              padding: '10px 12px'
+                            }}>
+                              <div>
+                                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.04em' }}>
+                                  Devices
+                                </div>
+                                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                  {u.deviceCount || 0}
+                                </div>
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.04em' }}>
+                                  Captures
+                                </div>
+                                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                  {u.screenshotCount || 0}
+                                </div>
+                              </div>
+                              <div>
+                                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, letterSpacing: '0.04em' }}>
+                                  Storage
+                                </div>
+                                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                  {u.totalBytesFormatted || '0 B'}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Footer */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                              <span>{u.lastUploadAt ? `Active ${new Date(u.lastUploadAt).toLocaleDateString()}` : 'No uploads yet'}</span>
+                              <span className="user-folder-arrow" style={{ color: 'var(--accent)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px', transition: 'all var(--transition-fast)' }}>
+                                Explore Devices →
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* VIEW: Global Screenshots Feed (`admin-screenshots`)                       */}
+      {/* ========================================================================= */}
+      {currentView === 'admin-screenshots' && (
+        <div className="bezel-tray">
+          <div className="bezel-core" style={{ padding: '24px' }}>
+            {/* Filter and Control Bar */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', background: 'var(--bg-subtle)', padding: '14px', borderRadius: 'var(--radius-md)', marginBottom: '18px' }}>
+              {/* Search Input */}
+              <div style={{ position: 'relative', flex: '1 1 240px' }}>
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by title, device, brand, package, or user..."
+                  style={{ width: '100%', paddingLeft: '34px', fontSize: '13px' }}
+                />
+                <MagnifyingGlass size={16} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
+              </div>
+
+              {/* Filter by User */}
+              <select
+                value={selectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                style={{ padding: '8px 12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-primary)' }}
+              >
+                <option value="">All Users ({users.length})</option>
+                {users.map(u => (
+                  <option key={u.id} value={u.id}>{u.name} ({u.email})</option>
+                ))}
+              </select>
+
+              {/* Filter by Type */}
+              <select
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                style={{ padding: '8px 12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', fontSize: '13px', background: 'var(--bg-card)', color: 'var(--text-primary)' }}
+              >
+                <option value="">All Ingestion Types</option>
+                <option value="auto">Auto (SDK/Service)</option>
+                <option value="manual">Manual (User Upload)</option>
+              </select>
+
+              {(search || selectedUserId || selectedType) && (
+                <button
+                  onClick={() => { setSearch(''); setSelectedUserId(''); setSelectedType(''); }}
+                  className="btn btn-ghost btn-sm"
+                  style={{ color: 'var(--accent)', fontSize: '12px', fontWeight: 600 }}
+                >
+                  Clear Filters
+                </button>
+              )}
+
+              <div style={{ marginLeft: 'auto', fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                Showing <b>{screenshots.length}</b> of <b>{pagination.total}</b> items
+              </div>
+            </div>
+
+            {/* Screenshots Grid */}
+            {screenshots.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '60px 20px', background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)' }}>
+                <Images size={40} style={{ color: 'var(--text-dim)', marginBottom: '12px' }} />
+                <h4 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-secondary)' }}>No screenshots found</h4>
+                <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Try adjusting your search query or filters.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '16px' }}>
+                {screenshots.map((item) => {
+                  const isAuto = item.screenShotType === 'auto';
+                  return (
+                    <div
+                      key={item.id}
+                      className="screenshot-card"
+                      style={{
+                        borderRadius: 'var(--radius-md)',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-card)',
+                        display: 'flex',
+                        flexDirection: 'column'
+                      }}
+                    >
+                      <div
+                        onClick={() => onSelectScreenshot(item)}
+                        style={{
+                          height: '180px',
+                          background: 'var(--bg-subtle)',
+                          cursor: 'pointer',
+                          position: 'relative',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <img
+                          src={getMediaUrl(item.url)}
+                          alt={item.title}
+                          loading="lazy"
+                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                        />
+                        <div style={{ position: 'absolute', top: '8px', left: '8px' }}>
+                          <span style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: '4px',
+                            background: isAuto ? 'rgba(16, 185, 129, 0.9)' : 'rgba(37, 99, 235, 0.9)',
+                            color: '#ffffff',
+                            textTransform: 'uppercase'
+                          }}>
+                            {item.screenShotType}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
+                        {/* Owner Badge */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <div style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            fontSize: '11px',
+                            color: 'var(--text-secondary)',
+                            background: 'var(--bg-subtle)',
+                            padding: '3px 8px',
+                            borderRadius: '4px',
+                            maxWidth: '180px',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }} title={`Uploaded by: ${item.user?.name || 'User'} (${item.user?.email || 'N/A'})`}>
+                            <UsersThree size={13} color="var(--accent)" />
+                            <span style={{ fontWeight: 600 }}>{item.user?.name || 'User'}</span>
+                          </div>
+
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                            {item.sizeFormatted}
+                          </span>
+                        </div>
+
+                        {/* Title */}
+                        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.title || item.originalName}
+                        </div>
+
+                        {/* Hardware info */}
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          {item.deviceId ? (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <DeviceMobile size={12} color="var(--accent)" />
+                              <span>{item.brand ? `${item.brand} ${item.model || ''}` : item.deviceId}</span>
+                            </div>
+                          ) : (
+                            <span style={{ fontStyle: 'italic', color: 'var(--text-dim)' }}>No device metadata</span>
+                          )}
+
+                          <div style={{ fontSize: '10.5px', color: 'var(--text-dim)' }}>
+                            {new Date(item.createdAt).toLocaleString()}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                          <button
+                            onClick={() => onSelectScreenshot(item)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: '11.5px', padding: '4px 8px' }}
+                          >
+                            <Eye size={13} />
+                            <span>Inspect</span>
+                          </button>
+
+                          <button
+                            onClick={() => handleAdminDeleteScreenshot(item.id, item.originalName)}
+                            className="btn btn-ghost btn-sm"
+                            style={{ color: 'var(--danger)', padding: '4px 8px' }}
+                            title="Delete screenshot"
+                          >
+                            <Trash size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Pagination */}
+            {pagination.totalPages > 1 && (
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', marginTop: '16px' }}>
+                <button
+                  disabled={pagination.page <= 1}
+                  onClick={() => fetchScreenshots(pagination.page - 1)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Previous
+                </button>
+                <span style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                  Page <b>{pagination.page}</b> of <b>{pagination.totalPages}</b>
+                </span>
+                <button
+                  disabled={pagination.page >= pagination.totalPages}
+                  onClick={() => fetchScreenshots(pagination.page + 1)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* VIEW: Platform Metrics & Infrastructure (`admin-overview`)                */}
+      {/* ========================================================================= */}
+      {currentView === 'admin-overview' && (
+        <div className="bezel-tray">
+          <div className="bezel-core" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>System Hardware & Top Ingestion Devices</h3>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+              {(stats?.topDevices || []).map((dev, i) => (
+                <div key={i} style={{ padding: '16px', borderRadius: 'var(--radius-sm)', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ width: '36px', height: '36px', borderRadius: 'var(--radius-sm)', background: 'rgba(37, 99, 235, 0.1)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <DeviceMobile size={18} weight="bold" />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '13.5px', color: 'var(--text-primary)' }}>
+                        {dev.brand} {dev.model}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        {dev.device_id}
+                      </div>
+                    </div>
+                  </div>
+                  <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
+                    {dev.count} captures
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: User API Keys Inspection & Revocation Drawer                       */}
+      {/* ========================================================================= */}
+      {selectedUserForKeys && (
+        <div className="modal-backdrop" onClick={() => setSelectedUserForKeys(null)} style={{ zIndex: 999, background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)' }}>
+          <div
+            className="modal-container"
+            style={{
+              maxWidth: '620px',
+              width: '92%',
+              background: '#ffffff',
+              border: '1px solid var(--border-subtle)',
+              boxShadow: '0 24px 48px rgba(0, 0, 0, 0.25)',
+              borderRadius: 'var(--radius-md)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Key size={20} color="var(--accent)" weight="bold" />
+                <div>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700 }}>API Keys — {selectedUserForKeys.name}</h3>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{selectedUserForKeys.email}</div>
+                </div>
+              </div>
+              <button onClick={() => setSelectedUserForKeys(null)} className="btn-close">×</button>
+            </div>
+
+            <div className="modal-body" style={{ maxHeight: '450px', overflowY: 'auto' }}>
+              {selectedUserForKeys.secretCode && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(59, 130, 246, 0.08)',
+                    border: '1px solid rgba(59, 130, 246, 0.25)',
+                    marginBottom: '14px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Account Secret Code (Pairing Credential)
+                    </span>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(selectedUserForKeys.secretCode);
+                        showNotice('Secret code copied to clipboard.');
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '2px 8px', fontSize: '11px', height: '24px' }}
+                    >
+                      <Copy size={12} />
+                      <span>Copy</span>
+                    </button>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: '#60a5fa', wordBreak: 'break-all' }}>
+                    {selectedUserForKeys.secretCode}
+                  </div>
+                </div>
+              )}
+
+              {keysLoading ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                  Loading API keys...
+                </div>
+              ) : userKeys.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                  This user has no active API keys.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {userKeys.map((k) => (
+                    <div
+                      key={k.id}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '12px'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)' }}>
+                          {k.name}
+                        </div>
+                        <div style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--accent)', marginTop: '2px' }}>
+                          Prefix: {k.key_prefix}...
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>
+                          Created: {new Date(k.created_at).toLocaleDateString()} • Last used: {k.last_used_at ? new Date(k.last_used_at).toLocaleDateString() : 'Never'}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => handleRevokeKey(k.id, k.name)}
+                        className="btn btn-secondary btn-sm"
+                        style={{ color: 'var(--danger)', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                        title="Revoke this API Key permanently"
+                      >
+                        <Prohibit size={14} />
+                        <span>Revoke Key</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button onClick={() => setSelectedUserForKeys(null)} className="btn btn-secondary btn-sm">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
