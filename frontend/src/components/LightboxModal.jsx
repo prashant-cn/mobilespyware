@@ -16,7 +16,7 @@ import {
   Buildings,
   Cpu
 } from '@phosphor-icons/react';
-import { getMediaUrl, getPublicShareUrl } from '../services/api';
+import { getMediaUrl, getPublicShareUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 
 export function LightboxModal({ screenshot, onClose, onDelete }) {
@@ -34,15 +34,24 @@ export function LightboxModal({ screenshot, onClose, onDelete }) {
 
   if (!screenshot) return null;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(getPublicShareUrl(screenshot.url));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const isVideo = screenshot.mediaType === 'video' || (screenshot.mimeType && screenshot.mimeType.startsWith('video/'));
+
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(getPublicShareUrl(screenshot.url));
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleDelete = async () => {
+    const label = screenshot.mediaType === 'video'
+      ? 'Video'
+      : screenshot.mediaType === 'photo'
+      ? 'Photo'
+      : 'Screenshot';
     const ok = await confirm({
-      title: 'Delete Screenshot',
+      title: `Delete ${label}`,
       message: `Are you sure you want to permanently delete "${screenshot.title}"? This action cannot be undone.`,
       confirmText: 'Delete Permanently',
       cancelText: 'Cancel',
@@ -66,14 +75,16 @@ export function LightboxModal({ screenshot, onClose, onDelete }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={() => setZoomed(!zoomed)}
-            className="btn btn-secondary btn-sm"
-            title={zoomed ? 'Fit to screen' : 'Zoom 100%'}
-          >
-            {zoomed ? <MagnifyingGlassMinus size={16} /> : <MagnifyingGlassPlus size={16} />}
-            <span>{zoomed ? 'Fit' : '100%'}</span>
-          </button>
+          {!isVideo && (
+            <button
+              onClick={() => setZoomed(!zoomed)}
+              className="btn btn-secondary btn-sm"
+              title={zoomed ? 'Fit to screen' : 'Zoom 100%'}
+            >
+              {zoomed ? <MagnifyingGlassMinus size={16} /> : <MagnifyingGlassPlus size={16} />}
+              <span>{zoomed ? 'Fit' : '100%'}</span>
+            </button>
+          )}
 
           <button onClick={handleCopy} className="btn btn-secondary btn-sm">
             {copied ? <Check size={16} color="var(--accent)" /> : <Copy size={16} />}
@@ -99,17 +110,32 @@ export function LightboxModal({ screenshot, onClose, onDelete }) {
       {/* Main Content Area */}
       <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
         {/* Canvas */}
-        <div className="lightbox-canvas" onClick={() => setZoomed(!zoomed)}>
-          <img
-            src={getMediaUrl(screenshot.url)}
-            alt={screenshot.title}
-            className="lightbox-img"
-            style={{
-              maxHeight: zoomed ? 'none' : '85vh',
-              maxWidth: zoomed ? 'none' : '100%',
-              cursor: zoomed ? 'zoom-out' : 'zoom-in'
-            }}
-          />
+        <div className="lightbox-canvas" onClick={() => { if (!isVideo) setZoomed(!zoomed); }}>
+          {isVideo ? (
+            <video
+              src={getMediaUrl(screenshot.url)}
+              controls
+              autoPlay
+              playsInline
+              style={{
+                maxHeight: '85vh',
+                maxWidth: '100%',
+                borderRadius: 'var(--radius-md)',
+                background: '#000000'
+              }}
+            />
+          ) : (
+            <img
+              src={getMediaUrl(screenshot.url)}
+              alt={screenshot.title}
+              className="lightbox-img"
+              style={{
+                maxHeight: zoomed ? 'none' : '85vh',
+                maxWidth: zoomed ? 'none' : '100%',
+                cursor: zoomed ? 'zoom-out' : 'zoom-in'
+              }}
+            />
+          )}
         </div>
 
         {/* Metadata Sidebar Inspector */}
@@ -200,19 +226,29 @@ export function LightboxModal({ screenshot, onClose, onDelete }) {
               </div>
 
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Package Name</span>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {screenshot.album ? 'Album' : 'Package Name'}
+                </span>
                 <div style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', fontFamily: screenshot.packageName ? 'var(--font-mono)' : 'inherit' }}>
                   <Package size={14} color="var(--cyan)" />
-                  <span style={{ wordBreak: 'break-all' }}>{screenshot.packageName || '—'}</span>
+                  <span style={{ wordBreak: 'break-all' }}>{screenshot.album || screenshot.packageName || '—'}</span>
                 </div>
               </div>
 
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Capture Type</span>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {screenshot.mediaType ? 'Media Type' : 'Capture Type'}
+                </span>
                 <div style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                  <span className={`badge ${screenshot.screenShotType === 'auto' ? 'badge-cyan' : 'badge-dim'}`}>
-                    {screenshot.screenShotType === 'auto' ? '⚡ Auto' : 'Manual'}
-                  </span>
+                  {screenshot.mediaType ? (
+                    <span className="badge badge-cyan" style={{ textTransform: 'uppercase' }}>
+                      {screenshot.mediaType}
+                    </span>
+                  ) : (
+                    <span className={`badge ${screenshot.screenShotType === 'auto' ? 'badge-cyan' : 'badge-dim'}`}>
+                      {screenshot.screenShotType === 'auto' ? '⚡ Auto' : 'Manual'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

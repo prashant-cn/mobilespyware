@@ -12,7 +12,7 @@ import {
   EyeSlash,
   ArrowClockwise
 } from '@phosphor-icons/react';
-import { api } from '../services/api';
+import { api, copyToClipboard } from '../services/api';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 
@@ -51,11 +51,13 @@ export function ApiKeyManager({ apiKeys, onRefresh, onSelectKeyForDocs }) {
     fetchSecretCode();
   }, []);
 
-  const handleCopySecret = () => {
+  const handleCopySecret = async () => {
     if (secretCode) {
-      navigator.clipboard.writeText(secretCode);
-      setCopiedSecret(true);
-      setTimeout(() => setCopiedSecret(false), 2000);
+      const ok = await copyToClipboard(secretCode);
+      if (ok) {
+        setCopiedSecret(true);
+        setTimeout(() => setCopiedSecret(false), 2000);
+      }
     }
   };
 
@@ -131,11 +133,13 @@ export function ApiKeyManager({ apiKeys, onRefresh, onSelectKeyForDocs }) {
     }
   };
 
-  const handleCopyNewKey = () => {
+  const handleCopyNewKey = async () => {
     if (newlyCreatedKey?.key) {
-      navigator.clipboard.writeText(newlyCreatedKey.key);
-      setCopiedKey(true);
-      setTimeout(() => setCopiedKey(false), 2000);
+      const ok = await copyToClipboard(newlyCreatedKey.key);
+      if (ok) {
+        setCopiedKey(true);
+        setTimeout(() => setCopiedKey(false), 2000);
+      }
     }
   };
 

@@ -21,10 +21,23 @@ import {
   Copy,
   Check,
   Trash,
-  ArrowClockwise
+  ArrowClockwise,
+  AddressBook,
+  PhoneCall,
+  FilmStrip,
+  ClockCounterClockwise,
+  Broadcast,
+  ShieldWarning
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
-import { api, getMediaUrl } from '../services/api';
+import { DeviceContactsTab } from './DeviceContactsTab';
+import { DeviceCallLogsTab } from './DeviceCallLogsTab';
+import { DeviceGalleryTab } from './DeviceGalleryTab';
+import { DeviceTimelineTab } from './DeviceTimelineTab';
+import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab';
+import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
+import { DeviceWebsitesTab } from './DeviceWebsitesTab';
+import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
 
@@ -52,7 +65,7 @@ export function GalleryView({
   const [deviceSearch, setDeviceSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState(null);
 
-  // Device sub-tab inside folder: 'screenshots' | 'notifications'
+  // Device sub-tab inside folder: 'screenshots' | 'notifications' | 'contacts' | 'call-logs'
   const [deviceTab, setDeviceTab] = useState('screenshots');
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
@@ -60,6 +73,31 @@ export function GalleryView({
   const [notificationPackageFilter, setNotificationPackageFilter] = useState('');
   const [notificationsTotal, setNotificationsTotal] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
+  const [contacts, setContacts] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsTotal, setContactsTotal] = useState(null);
+
+  const [callLogs, setCallLogs] = useState([]);
+  const [callLogsLoading, setCallLogsLoading] = useState(false);
+  const [callLogsTotal, setCallLogsTotal] = useState(null);
+
+  const [galleryMedia, setGalleryMedia] = useState([]);
+  const [galleryCounts, setGalleryCounts] = useState({ photos: 0, videos: 0, total: 0 });
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryTotal, setGalleryTotal] = useState(null);
+
+  const [timelineEvents, setTimelineEvents] = useState([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineTotal, setTimelineTotal] = useState(null);
+
+  const [telemetryData, setTelemetryData] = useState({});
+  const [telemetryLoadingMap, setTelemetryLoadingMap] = useState({});
+  const [telemetryTotals, setTelemetryTotals] = useState({});
+
+  const [blockedAttempts, setBlockedAttempts] = useState([]);
+  const [blockedAttemptsLoading, setBlockedAttemptsLoading] = useState(false);
+  const [blockedAttemptsTotal, setBlockedAttemptsTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -105,8 +143,9 @@ export function GalleryView({
     if (!deviceId) return;
     setNotificationsLoading(true);
     try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
       const res = await api.getNotifications({
-        deviceId: (deviceId === '__unknown__' || deviceId === '__unassigned__') ? '' : deviceId,
+        deviceId: normalizedDeviceId,
         limit: 100
       });
       if (res.success) {
@@ -119,6 +158,299 @@ export function GalleryView({
     } finally {
       setNotificationsLoading(false);
     }
+  }, []);
+
+  // Fetch contacts for active device
+  const fetchDeviceContacts = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setContactsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getContacts({
+        deviceId: normalizedDeviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.contacts || res.data || [];
+        setContacts(list);
+        setContactsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load device contacts:', err);
+    } finally {
+      setContactsLoading(false);
+    }
+  }, []);
+
+  // Fetch call logs for active device
+  const fetchDeviceCallLogs = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setCallLogsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getCallLogs({
+        deviceId: normalizedDeviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.callLogs || res.data || [];
+        setCallLogs(list);
+        setCallLogsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load device call logs:', err);
+    } finally {
+      setCallLogsLoading(false);
+    }
+  }, []);
+
+  const handleDeleteContact = async (contact) => {
+    const ok = await confirm({
+      title: 'Delete Contact',
+      message: `Are you sure you want to delete contact "${contact.name || contact.phoneNumber}"? This cannot be undone.`,
+      confirmText: 'Delete Contact',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteContact(contact.id);
+      if (res.success) {
+        setContacts((prev) => prev.filter((c) => c.id !== contact.id));
+        setContactsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete contact:', err);
+    }
+  };
+
+  const handleDeleteCallLog = async (log) => {
+    const ok = await confirm({
+      title: 'Delete Call Log',
+      message: `Are you sure you want to delete call log for "${log.contactName || log.phoneNumber}"? This cannot be undone.`,
+      confirmText: 'Delete Call Log',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteCallLog(log.id);
+      if (res.success) {
+        setCallLogs((prev) => prev.filter((l) => l.id !== log.id));
+        setCallLogsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete call log:', err);
+    }
+  };
+
+  // Fetch gallery photos & videos for active device
+  const fetchDeviceGalleryMedia = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setGalleryLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getGalleryMedia({
+        deviceId: normalizedDeviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.media || res.data || [];
+        setGalleryMedia(list);
+        if (res.counts) setGalleryCounts(res.counts);
+        setGalleryTotal(res.pagination?.total ?? res.counts?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load device gallery media:', err);
+    } finally {
+      setGalleryLoading(false);
+    }
+  }, []);
+
+  // Fetch activity timeline events for active device
+  const fetchDeviceTimelineEvents = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setTimelineLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getTimelineEvents({
+        deviceId: normalizedDeviceId,
+        limit: 500
+      });
+      if (res.success) {
+        const list = res.events || res.data || [];
+        setTimelineEvents(list);
+        setTimelineTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load device timeline events:', err);
+    } finally {
+      setTimelineLoading(false);
+    }
+  }, []);
+
+  const handleDeleteTimelineEvent = async (ev) => {
+    const ok = await confirm({
+      title: 'Delete Timeline Event',
+      message: `Are you sure you want to delete "${ev.eventType}" for "${ev.appName || ev.packageName}"? This cannot be undone.`,
+      confirmText: 'Delete Event',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteTimelineEvent(ev.id);
+      if (res.success) {
+        setTimelineEvents((prev) => prev.filter((item) => item.id !== ev.id));
+        setTimelineTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete timeline event:', err);
+    }
+  };
+
+  const fetchDeviceTelemetry = useCallback(async (resourceKey, deviceId) => {
+    if (!deviceId) return;
+    setTelemetryLoadingMap((prev) => ({ ...prev, [resourceKey]: true }));
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
+      const res = await api.getTelemetry(resourceKey, { deviceId: normalizedDeviceId, limit: 500 });
+      if (res.success) {
+        const list = (cfg && res[cfg.listKey]) || res.data || [];
+        setTelemetryData((prev) => ({ ...prev, [resourceKey]: list }));
+        setTelemetryTotals((prev) => ({ ...prev, [resourceKey]: res.pagination?.total ?? list.length }));
+      }
+    } catch (err) {
+      console.error(`Failed to load ${resourceKey} telemetry:`, err);
+    } finally {
+      setTelemetryLoadingMap((prev) => ({ ...prev, [resourceKey]: false }));
+    }
+  }, []);
+
+  const fetchAllDeviceTelemetry = useCallback((deviceId) => {
+    TELEMETRY_TAB_CONFIGS.forEach((cfg) => {
+      fetchDeviceTelemetry(cfg.key, deviceId);
+    });
+  }, [fetchDeviceTelemetry]);
+
+  const handleDeleteTelemetryItem = async (resourceKey, item) => {
+    const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
+    const ok = await confirm({
+      title: `Delete ${cfg?.label || 'Telemetry'} Item`,
+      message: 'Are you sure you want to delete this item? This cannot be undone.',
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteTelemetry(resourceKey, item.id);
+      if (res.success) {
+        setTelemetryData((prev) => ({
+          ...prev,
+          [resourceKey]: (prev[resourceKey] || []).filter((x) => x.id !== item.id)
+        }));
+        setTelemetryTotals((prev) => ({
+          ...prev,
+          [resourceKey]: prev[resourceKey] > 0 ? prev[resourceKey] - 1 : 0
+        }));
+      }
+    } catch (err) {
+      console.error(`Failed to delete ${resourceKey} item:`, err);
+    }
+  };
+
+  const fetchDeviceBlockedAttempts = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setBlockedAttemptsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getBlockedWebsiteAttempts({ deviceId: normalizedDeviceId, limit: 500 });
+      if (res.success) {
+        const list = res.attempts || res.data || [];
+        setBlockedAttempts(list);
+        setBlockedAttemptsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load blocked website attempts:', err);
+    } finally {
+      setBlockedAttemptsLoading(false);
+    }
+  }, []);
+
+  const handleDeleteBlockedAttempt = async (item) => {
+    const ok = await confirm({
+      title: 'Delete Blocked Attempt',
+      message: `Are you sure you want to delete this blocked attempt (${item.domain})?`,
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteBlockedWebsiteAttempt(item.id, false);
+      if (res.success) {
+        setBlockedAttempts((prev) => prev.filter((x) => x.id !== item.id));
+        setBlockedAttemptsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete blocked attempt:', err);
+    }
+  };
+
+  const handleDeleteGalleryMedia = async (item) => {
+    const label = item.mediaType === 'video' ? 'Video' : 'Photo';
+    const ok = await confirm({
+      title: `Delete Gallery ${label}`,
+      message: `Are you sure you want to delete "${item.title || item.originalName}"? This cannot be undone.`,
+      confirmText: `Delete ${label}`,
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteGalleryMedia(item.id);
+      if (res.success) {
+        setGalleryMedia((prev) => prev.filter((m) => m.id !== item.id));
+        setGalleryTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+        setGalleryCounts((prev) => ({
+          ...prev,
+          photos: item.mediaType === 'photo' ? Math.max(0, prev.photos - 1) : prev.photos,
+          videos: item.mediaType === 'video' ? Math.max(0, prev.videos - 1) : prev.videos,
+          total: Math.max(0, prev.total - 1)
+        }));
+      }
+    } catch (err) {
+      console.error('Failed to delete gallery media:', err);
+    }
+  };
+
+  React.useEffect(() => {
+    const onDeleted = (e) => {
+      const deletedId = e.detail?.id;
+      if (!deletedId) return;
+      setGalleryMedia((prev) => {
+        const target = prev.find((m) => m.id === deletedId);
+        if (target) {
+          setGalleryTotal((t) => (t !== null && t > 0 ? t - 1 : 0));
+          setGalleryCounts((c) => ({
+            photos: target.mediaType === 'photo' ? Math.max(0, c.photos - 1) : c.photos,
+            videos: target.mediaType === 'video' ? Math.max(0, c.videos - 1) : c.videos,
+            total: Math.max(0, c.total - 1)
+          }));
+        }
+        return prev.filter((m) => m.id !== deletedId);
+      });
+    };
+    window.addEventListener('shotvault:gallery-deleted', onDeleted);
+    return () => window.removeEventListener('shotvault:gallery-deleted', onDeleted);
   }, []);
 
   const handleDeleteNotification = async (notification) => {
@@ -142,10 +474,12 @@ export function GalleryView({
     }
   };
 
-  const handleCopyNotification = (text, id) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopyNotification = async (text, id) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    }
   };
 
   const filteredNotifications = useMemo(() => {
@@ -169,7 +503,10 @@ export function GalleryView({
     if (currentPath !== '/screenshots') return;
 
     const urlDeviceId = searchParams.get('deviceId');
-    const urlTab = searchParams.get('tab') === 'notifications' ? 'notifications' : 'screenshots';
+    const rawTab = searchParams.get('tab');
+    const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', ...telemetryTabKeys];
+    const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
       const found = (devices || []).find((d) => d.deviceId === urlDeviceId) || {
@@ -180,8 +517,13 @@ export function GalleryView({
       };
       setSelectedDevice(found);
       setDeviceTab(urlTab);
-      // Pre-fetch device notifications immediately on entering device folder
       fetchDeviceNotifications(urlDeviceId);
+      fetchDeviceContacts(urlDeviceId);
+      fetchDeviceCallLogs(urlDeviceId);
+      fetchDeviceGalleryMedia(urlDeviceId);
+      fetchDeviceTimelineEvents(urlDeviceId);
+      fetchAllDeviceTelemetry(urlDeviceId);
+      fetchDeviceBlockedAttempts(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
           ...filters,
@@ -195,6 +537,19 @@ export function GalleryView({
         setDeviceTab('screenshots');
         setNotifications([]);
         setNotificationsTotal(null);
+        setContacts([]);
+        setContactsTotal(null);
+        setCallLogs([]);
+        setCallLogsTotal(null);
+        setGalleryMedia([]);
+        setGalleryCounts({ photos: 0, videos: 0, total: 0 });
+        setGalleryTotal(null);
+        setTimelineEvents([]);
+        setTimelineTotal(null);
+        setTelemetryData({});
+        setTelemetryTotals({});
+        setBlockedAttempts([]);
+        setBlockedAttemptsTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -206,7 +561,7 @@ export function GalleryView({
         }
       }
     }
-  }, [currentPath, searchParams, devices, fetchDeviceNotifications]);
+  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts]);
 
   // Handler: Enter a device folder
   const handleOpenDeviceFolder = (device) => {
@@ -330,8 +685,8 @@ export function GalleryView({
           </div>
         </div>
 
-        {/* Device Sub-tabs: Screenshots vs Received Notifications */}
-        <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
+        {/* Device Sub-tabs: Screenshots vs Notifications vs Contacts vs Call Logs */}
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '10px' }}>
           <button
             onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId))}
             className={`btn btn-sm ${deviceTab === 'screenshots' ? 'btn-primary' : 'btn-secondary'}`}
@@ -348,6 +703,78 @@ export function GalleryView({
           >
             <Bell size={16} weight="bold" />
             <span>Notifications Received ({notificationsTotal !== null ? notificationsTotal : (selectedDevice?.notificationsCount ?? notifications.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=contacts')}
+            className={`btn btn-sm ${deviceTab === 'contacts' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <AddressBook size={16} weight="bold" />
+            <span>Contacts ({contactsTotal !== null ? contactsTotal : (selectedDevice?.contactsCount ?? contacts.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=call-logs')}
+            className={`btn btn-sm ${deviceTab === 'call-logs' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <PhoneCall size={16} weight="bold" />
+            <span>Call Logs ({callLogsTotal !== null ? callLogsTotal : (selectedDevice?.callLogsCount ?? callLogs.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=gallery')}
+            className={`btn btn-sm ${deviceTab === 'gallery' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <FilmStrip size={16} weight="bold" />
+            <span>Photos &amp; Videos ({galleryTotal !== null ? galleryTotal : (selectedDevice?.galleryCount ?? galleryMedia.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=timeline')}
+            className={`btn btn-sm ${deviceTab === 'timeline' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <ClockCounterClockwise size={16} weight="bold" />
+            <span>Activity Timeline ({timelineTotal !== null ? timelineTotal : (selectedDevice?.timelineCount ?? timelineEvents.length)})</span>
+          </button>
+
+          {TELEMETRY_TAB_CONFIGS.map((cfg) => {
+            const TabIcon = cfg.Icon;
+            const total = telemetryTotals[cfg.key] !== undefined
+              ? telemetryTotals[cfg.key]
+              : (selectedDevice?.[cfg.countProp] ?? (telemetryData[cfg.key]?.length || 0));
+            return (
+              <button
+                key={cfg.key}
+                onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=' + cfg.key)}
+                className={`btn btn-sm ${deviceTab === cfg.key ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+              >
+                <TabIcon size={16} weight="bold" />
+                <span>{cfg.label} ({total})</span>
+              </button>
+            );
+          })}
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=live-stream')}
+            className={`btn btn-sm ${deviceTab === 'live-stream' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Broadcast size={16} weight="bold" />
+            <span>Live Stream</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=web-blocker')}
+            className={`btn btn-sm ${deviceTab === 'web-blocker' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <ShieldWarning size={16} weight="bold" />
+            <span>Web Blocker ({blockedAttemptsTotal !== null ? blockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? blockedAttempts.length)})</span>
           </button>
         </div>
 
@@ -542,7 +969,7 @@ export function GalleryView({
               </div>
             )}
           </>
-        ) : (
+        ) : deviceTab === 'notifications' ? (
           /* Notifications Tab View */
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* Filter & Search Bar */}
@@ -783,6 +1210,71 @@ export function GalleryView({
               </div>
             )}
           </div>
+        ) : deviceTab === 'contacts' ? (
+          <DeviceContactsTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            contacts={contacts}
+            loading={contactsLoading}
+            onRefresh={() => fetchDeviceContacts(selectedDevice.deviceId)}
+            onDelete={handleDeleteContact}
+          />
+        ) : deviceTab === 'call-logs' ? (
+          <DeviceCallLogsTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            callLogs={callLogs}
+            loading={callLogsLoading}
+            onRefresh={() => fetchDeviceCallLogs(selectedDevice.deviceId)}
+            onDelete={handleDeleteCallLog}
+          />
+        ) : deviceTab === 'gallery' ? (
+          <DeviceGalleryTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            media={galleryMedia}
+            counts={galleryCounts}
+            loading={galleryLoading}
+            onRefresh={() => fetchDeviceGalleryMedia(selectedDevice.deviceId)}
+            onSelectMedia={onSelectScreenshot}
+            onDelete={handleDeleteGalleryMedia}
+          />
+        ) : deviceTab === 'timeline' ? (
+          <DeviceTimelineTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            events={timelineEvents}
+            loading={timelineLoading}
+            onRefresh={() => fetchDeviceTimelineEvents(selectedDevice.deviceId)}
+            onDelete={handleDeleteTimelineEvent}
+          />
+        ) : deviceTab === 'live-stream' ? (
+          <DeviceLiveStreamTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+          />
+        ) : deviceTab === 'web-blocker' ? (
+          <DeviceWebsitesTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+            attempts={blockedAttempts}
+            loading={blockedAttemptsLoading}
+            attemptsLoading={blockedAttemptsLoading}
+            onRefreshAttempts={() => fetchDeviceBlockedAttempts(selectedDevice.deviceId)}
+            onDeleteAttempt={handleDeleteBlockedAttempt}
+          />
+        ) : (
+          <DeviceTelemetryTab
+            resourceKey={deviceTab}
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            items={telemetryData[deviceTab] || []}
+            loading={Boolean(telemetryLoadingMap[deviceTab])}
+            onRefresh={() => fetchDeviceTelemetry(deviceTab, selectedDevice.deviceId)}
+            onDelete={(item) => handleDeleteTelemetryItem(deviceTab, item)}
+          />
         )}
       </div>
     );

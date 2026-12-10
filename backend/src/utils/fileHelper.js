@@ -83,6 +83,57 @@ function unlinkScreenshotFile(screenshot) {
 }
 
 /**
+ * Returns the target directory path for a user & device gallery media item:
+ * uploads/<userId>/<deviceId>/gallery/<photos|videos>/
+ */
+function getGalleryTargetDir(userId, deviceId, mediaType = 'photo') {
+  const userFolder = sanitizeFolder(String(userId || ''), 'unknown_user');
+  const deviceFolder = sanitizeFolder(deviceId, '__unknown__');
+  const typeFolder = mediaType === 'video' ? 'videos' : 'photos';
+  return path.join(uploadDir, userFolder, deviceFolder, 'gallery', typeFolder);
+}
+
+/**
+ * Deterministically resolves the physical file path for a gallery_media record
+ */
+function getGalleryFilePath(media) {
+  if (!media || !media.filename) return null;
+  const baseName = path.basename(media.filename);
+  const targetDir = getGalleryTargetDir(media.user_id, media.device_id, media.media_type);
+  const primaryPath = path.join(targetDir, baseName);
+  if (fs.existsSync(primaryPath)) {
+    return primaryPath;
+  }
+  const fallbackFlatGallery = path.join(
+    uploadDir,
+    sanitizeFolder(String(media.user_id || ''), 'unknown_user'),
+    sanitizeFolder(media.device_id, '__unknown__'),
+    'gallery',
+    baseName
+  );
+  if (fs.existsSync(fallbackFlatGallery)) {
+    return fallbackFlatGallery;
+  }
+  return primaryPath;
+}
+
+/**
+ * Safely unlinks a gallery photo/video file from disk
+ */
+function unlinkGalleryFile(media) {
+  try {
+    const filePath = getGalleryFilePath(media);
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+      return true;
+    }
+  } catch (err) {
+    console.warn('[fileHelper.unlinkGalleryFile] Unlink error:', err.message);
+  }
+  return false;
+}
+
+/**
  * Migrates existing screenshots sitting flat in uploads/ into uploads/<userId>/<deviceId>/
  */
 function migrateUploads(db) {
@@ -128,11 +179,25 @@ function migrateUploads(db) {
   }
 }
 
+function getStreamFramePath(userId, deviceId) {
+  const userFolder = sanitizeFolder(String(userId || ''), 'unknown_user');
+  const deviceFolder = sanitizeFolder(deviceId, '__unknown__');
+  const streamDir = path.join(uploadDir, userFolder, deviceFolder, 'stream');
+  if (!fs.existsSync(streamDir)) {
+    fs.mkdirSync(streamDir, { recursive: true });
+  }
+  return path.join(streamDir, 'latest.jpg');
+}
+
 module.exports = {
   uploadDir,
   sanitizeFolder,
   getScreenshotTargetDir,
   getScreenshotFilePath,
   unlinkScreenshotFile,
+  getGalleryTargetDir,
+  getGalleryFilePath,
+  unlinkGalleryFile,
+  getStreamFramePath,
   migrateUploads
 };

@@ -26,9 +26,22 @@ import {
   Bell,
   Copy,
   Check,
-  Package
+  Package,
+  AddressBook,
+  PhoneCall,
+  FilmStrip,
+  ClockCounterClockwise,
+  Broadcast,
+  ShieldWarning
 } from '@phosphor-icons/react';
-import { api, getMediaUrl } from '../services/api';
+import { api, getMediaUrl, copyToClipboard } from '../services/api';
+import { DeviceContactsTab } from './DeviceContactsTab';
+import { DeviceCallLogsTab } from './DeviceCallLogsTab';
+import { DeviceGalleryTab } from './DeviceGalleryTab';
+import { DeviceTimelineTab } from './DeviceTimelineTab';
+import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab';
+import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
+import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -71,7 +84,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceScreenshotsTotal, setDeviceScreenshotsTotal] = useState(null);
   const [deviceScreenshotsPagination, setDeviceScreenshotsPagination] = useState(null);
 
-  // Device explorer drill-down sub-tab (Level 3): 'screenshots' | 'notifications'
+  // Device explorer drill-down sub-tab (Level 3): 'screenshots' | 'notifications' | 'contacts' | 'call-logs'
   const [deviceSubTab, setDeviceSubTab] = useState('screenshots');
   const [deviceNotifications, setDeviceNotifications] = useState([]);
   const [deviceNotificationsLoading, setDeviceNotificationsLoading] = useState(false);
@@ -79,6 +92,31 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceNotificationPackageFilter, setDeviceNotificationPackageFilter] = useState('');
   const [deviceNotificationsTotal, setDeviceNotificationsTotal] = useState(null);
   const [adminCopiedId, setAdminCopiedId] = useState(null);
+
+  const [deviceContacts, setDeviceContacts] = useState([]);
+  const [deviceContactsLoading, setDeviceContactsLoading] = useState(false);
+  const [deviceContactsTotal, setDeviceContactsTotal] = useState(null);
+
+  const [deviceCallLogs, setDeviceCallLogs] = useState([]);
+  const [deviceCallLogsLoading, setDeviceCallLogsLoading] = useState(false);
+  const [deviceCallLogsTotal, setDeviceCallLogsTotal] = useState(null);
+
+  const [deviceGalleryMedia, setDeviceGalleryMedia] = useState([]);
+  const [deviceGalleryCounts, setDeviceGalleryCounts] = useState({ photos: 0, videos: 0, total: 0 });
+  const [deviceGalleryLoading, setDeviceGalleryLoading] = useState(false);
+  const [deviceGalleryTotal, setDeviceGalleryTotal] = useState(null);
+
+  const [deviceTimelineEvents, setDeviceTimelineEvents] = useState([]);
+  const [deviceTimelineLoading, setDeviceTimelineLoading] = useState(false);
+  const [deviceTimelineTotal, setDeviceTimelineTotal] = useState(null);
+
+  const [adminTelemetryData, setAdminTelemetryData] = useState({});
+  const [adminTelemetryLoadingMap, setAdminTelemetryLoadingMap] = useState({});
+  const [adminTelemetryTotals, setAdminTelemetryTotals] = useState({});
+
+  const [deviceBlockedAttempts, setDeviceBlockedAttempts] = useState([]);
+  const [deviceBlockedAttemptsLoading, setDeviceBlockedAttemptsLoading] = useState(false);
+  const [deviceBlockedAttemptsTotal, setDeviceBlockedAttemptsTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -254,6 +292,580 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
+  // 7. Fetch Device Contacts for Level 3
+  const fetchAdminDeviceContacts = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceContactsLoading(true);
+    try {
+      const res = await api.adminGetContacts({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.contacts || res.data || [];
+        setDeviceContacts(list);
+        setDeviceContactsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin device contacts:', err);
+    } finally {
+      setDeviceContactsLoading(false);
+    }
+  }, [isAdmin]);
+
+  // 8. Fetch Device Call Logs for Level 3
+  const fetchAdminDeviceCallLogs = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceCallLogsLoading(true);
+    try {
+      const res = await api.adminGetCallLogs({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.callLogs || res.data || [];
+        setDeviceCallLogs(list);
+        setDeviceCallLogsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin device call logs:', err);
+    } finally {
+      setDeviceCallLogsLoading(false);
+    }
+  }, [isAdmin]);
+
+  // 9. Fetch Device Gallery Photos & Videos for Level 3
+  const fetchAdminDeviceGallery = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceGalleryLoading(true);
+    try {
+      const res = await api.adminGetGalleryMedia({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.media || res.data || [];
+        setDeviceGalleryMedia(list);
+        if (res.counts) setDeviceGalleryCounts(res.counts);
+        setDeviceGalleryTotal(res.pagination?.total ?? res.counts?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin device gallery media:', err);
+    } finally {
+      setDeviceGalleryLoading(false);
+    }
+  }, [isAdmin]);
+
+  // 10. Fetch Device Activity Timeline for Level 3
+  const fetchAdminDeviceTimeline = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceTimelineLoading(true);
+    try {
+      const res = await api.adminGetTimelineEvents({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 500
+      });
+      if (res.success) {
+        const list = res.events || res.data || [];
+        setDeviceTimelineEvents(list);
+        setDeviceTimelineTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin device timeline events:', err);
+    } finally {
+      setDeviceTimelineLoading(false);
+    }
+  }, [isAdmin]);
+
+  // 11. Fetch Unified Telemetry Data for Level 3
+  const fetchAdminDeviceTelemetry = useCallback(async (resourceKey, device) => {
+    if (!isAdmin || !device) return;
+    setAdminTelemetryLoadingMap((prev) => ({ ...prev, [resourceKey]: true }));
+    try {
+      const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
+      const res = await api.adminGetTelemetry(resourceKey, {
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 500
+      });
+      if (res.success) {
+        const list = (cfg && res[cfg.listKey]) || res.data || [];
+        setAdminTelemetryData((prev) => ({ ...prev, [resourceKey]: list }));
+        setAdminTelemetryTotals((prev) => ({ ...prev, [resourceKey]: res.pagination?.total ?? list.length }));
+      }
+    } catch (err) {
+      console.error(`Failed to load admin device ${resourceKey}:`, err);
+    } finally {
+      setAdminTelemetryLoadingMap((prev) => ({ ...prev, [resourceKey]: false }));
+    }
+  }, [isAdmin]);
+
+  const fetchAllAdminDeviceTelemetry = useCallback((device) => {
+    TELEMETRY_TAB_CONFIGS.forEach((cfg) => {
+      fetchAdminDeviceTelemetry(cfg.key, device);
+    });
+  }, [fetchAdminDeviceTelemetry]);
+
+  const fetchAdminDeviceBlockedAttempts = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceBlockedAttemptsLoading(true);
+    try {
+      const res = await api.getBlockedWebsiteAttempts({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 500,
+        isAdmin: true
+      });
+      if (res.success) {
+        const list = res.attempts || res.data || [];
+        setDeviceBlockedAttempts(list);
+        setDeviceBlockedAttemptsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin blocked attempts:', err);
+    } finally {
+      setDeviceBlockedAttemptsLoading(false);
+    }
+  }, [isAdmin]);
+
+  const handleAdminDeleteBlockedAttempt = async (item) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Blocked Attempt',
+      message: `Are you sure you want to purge blocked attempt "${item.domain}" as Super Admin?`,
+      confirmText: 'Purge Attempt',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteBlockedWebsiteAttempt(item.id, true);
+      if (res.success) {
+        showNotice('Blocked attempt purged permanently.');
+        setDeviceBlockedAttempts((prev) => prev.filter((x) => x.id !== item.id));
+        setDeviceBlockedAttemptsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllBlockedAttempts = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Blocked Attempts',
+      message: `Are you sure you want to permanently purge ALL blocked website attempts for "${device.displayName}"?`,
+      confirmText: 'Delete All Attempts',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllBlockedAttempts({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} blocked website attempt(s).`);
+        await fetchAdminDeviceBlockedAttempts(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteGalleryMedia = async (item) => {
+    const label = item.mediaType === 'video' ? 'Video' : 'Photo';
+    const ok = await confirm({
+      title: `Permanently Delete ${label}`,
+      message: `Are you sure you want to permanently purge "${item.title || item.originalName}" as Super Admin?`,
+      confirmText: `Purge ${label}`,
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteGalleryMedia(item.id);
+      if (res.success) {
+        showNotice(`Gallery ${label.toLowerCase()} purged permanently.`);
+        setDeviceGalleryMedia((prev) => prev.filter((m) => m.id !== item.id));
+        setDeviceGalleryTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+        setDeviceGalleryCounts((prev) => ({
+          ...prev,
+          photos: item.mediaType === 'photo' ? Math.max(0, prev.photos - 1) : prev.photos,
+          videos: item.mediaType === 'video' ? Math.max(0, prev.videos - 1) : prev.videos,
+          total: Math.max(0, prev.total - 1)
+        }));
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Failed to delete gallery media: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Bulk delete handlers for Admin tabs
+  const handleAdminDeleteAllDeviceScreenshots = async (device, filterType = '') => {
+    if (!device) return;
+    const label = filterType ? `${filterType} screenshots` : 'screenshots';
+    const ok = await confirm({
+      title: `Delete All ${filterType ? filterType.toUpperCase() + ' ' : ''}Screenshots`,
+      message: `Are you sure you want to permanently purge ALL ${label} for device "${device.displayName}"? Both database records and image files on disk will be deleted.`,
+      confirmText: 'Delete All Screenshots',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllScreenshots({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        screenShotType: filterType || ''
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} ${label} permanently.`);
+        await fetchDeviceScreenshots(device, filterType, 1);
+        fetchOverviewData();
+        fetchDevices(selectedUserForDevices?.id || device.userId);
+        fetchScreenshots(1);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllNotifications = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Notifications',
+      message: `Are you sure you want to permanently delete ALL received notifications for device "${device.displayName}"?`,
+      confirmText: 'Delete All Notifications',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllNotifications({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} notifications permanently.`);
+        setDeviceNotifications([]);
+        setDeviceNotificationsTotal(0);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllContacts = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Contacts',
+      message: `Are you sure you want to permanently delete ALL contacts synced from device "${device.displayName}"?`,
+      confirmText: 'Delete All Contacts',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllContacts({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} contacts permanently.`);
+        setDeviceContacts([]);
+        setDeviceContactsTotal(0);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllCallLogs = async (device, { callType = '' } = {}) => {
+    if (!device) return;
+    const label = callType ? `${callType} call logs` : 'call logs';
+    const ok = await confirm({
+      title: `Delete All ${callType ? callType.charAt(0).toUpperCase() + callType.slice(1) + ' ' : ''}Call Logs`,
+      message: `Are you sure you want to permanently delete ALL ${label} for device "${device.displayName}"?`,
+      confirmText: 'Delete All Call Logs',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllCallLogs({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        callType: callType || ''
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} ${label} permanently.`);
+        await fetchAdminDeviceCallLogs(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllGallery = async (device, { mediaType = '', album = '' } = {}) => {
+    if (!device) return;
+    const label = mediaType === 'photo' ? 'photos' : mediaType === 'video' ? 'videos' : 'photos & videos';
+    const ok = await confirm({
+      title: `Delete All Gallery ${mediaType ? mediaType.charAt(0).toUpperCase() + mediaType.slice(1) + 's' : 'Media'}`,
+      message: `Are you sure you want to permanently delete ALL ${label}${album ? ` in album "${album}"` : ''} for device "${device.displayName}"? Files will be removed from disk.`,
+      confirmText: 'Delete All Media',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllGalleryMedia({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        mediaType: mediaType || '',
+        album: album || ''
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} gallery item(s) permanently.`);
+        await fetchAdminDeviceGallery(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllTimeline = async (device, { eventType = '', packageName = '' } = {}) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: `Delete All ${eventType ? eventType + ' ' : ''}Timeline Events`,
+      message: `Are you sure you want to permanently delete ALL activity timeline events${packageName ? ` for ${packageName}` : ''} on device "${device.displayName}"?`,
+      confirmText: 'Delete All Timeline Events',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllTimelineEvents({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        eventType: eventType || '',
+        packageName: packageName || ''
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} timeline event(s) permanently.`);
+        await fetchAdminDeviceTimeline(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllTelemetry = async (resourceKey, device) => {
+    if (!device) return;
+    const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
+    const ok = await confirm({
+      title: `Delete All ${cfg?.label || resourceKey} Items`,
+      message: `Are you sure you want to permanently delete ALL ${cfg?.label || resourceKey} items for device "${device.displayName}"?`,
+      confirmText: `Delete All ${cfg?.label || ''}`,
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllTelemetry(resourceKey, {
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} ${cfg?.label || resourceKey} item(s) permanently.`);
+        await fetchAdminDeviceTelemetry(resourceKey, device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteTelemetryItem = async (resourceKey, item) => {
+    const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
+    const ok = await confirm({
+      title: `Permanently Delete ${cfg?.label || 'Item'}`,
+      message: 'Are you sure you want to permanently purge this item as Super Admin?',
+      confirmText: 'Purge Item',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteTelemetry(resourceKey, item.id);
+      if (res.success) {
+        showNotice(`${cfg?.label || 'Item'} purged permanently.`);
+        setAdminTelemetryData((prev) => ({
+          ...prev,
+          [resourceKey]: (prev[resourceKey] || []).filter((x) => x.id !== item.id)
+        }));
+        setAdminTelemetryTotals((prev) => ({
+          ...prev,
+          [resourceKey]: prev[resourceKey] > 0 ? prev[resourceKey] - 1 : 0
+        }));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllGlobalScreenshots = async () => {
+    const scopeParts = [];
+    if (selectedUserId) scopeParts.push('for the selected user');
+    if (selectedType) scopeParts.push(`of type "${selectedType}"`);
+    if (search) scopeParts.push(`matching "${search}"`);
+    const scopeText = scopeParts.length > 0 ? scopeParts.join(' ') : 'across the entire platform';
+
+    const ok = await confirm({
+      title: 'Delete All Matching Screenshots',
+      message: `Are you sure you want to permanently purge ALL ${pagination.total} screenshots ${scopeText}? Files will be permanently erased from disk.`,
+      confirmText: `Delete All (${pagination.total})`,
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteAllScreenshots({
+        userId: selectedUserId,
+        deviceId: selectedDeviceId,
+        screenShotType: selectedType,
+        search
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} screenshots permanently.`);
+        await fetchScreenshots(1);
+        fetchOverviewData();
+        fetchDevices();
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  useEffect(() => {
+    const onDeleted = (e) => {
+      const deletedId = e.detail?.id;
+      if (!deletedId) return;
+      setDeviceGalleryMedia((prev) => {
+        const target = prev.find((m) => m.id === deletedId);
+        if (target) {
+          setDeviceGalleryTotal((t) => (t !== null && t > 0 ? t - 1 : 0));
+          setDeviceGalleryCounts((c) => ({
+            photos: target.mediaType === 'photo' ? Math.max(0, c.photos - 1) : c.photos,
+            videos: target.mediaType === 'video' ? Math.max(0, c.videos - 1) : c.videos,
+            total: Math.max(0, c.total - 1)
+          }));
+        }
+        return prev.filter((m) => m.id !== deletedId);
+      });
+    };
+    window.addEventListener('shotvault:gallery-deleted', onDeleted);
+    return () => window.removeEventListener('shotvault:gallery-deleted', onDeleted);
+  }, []);
+
+  // Administrative delete contact
+  const handleAdminDeleteContact = async (contact) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Contact',
+      message: `Are you sure you want to permanently delete contact "${contact.name || contact.phoneNumber}" as Super Admin?`,
+      confirmText: 'Purge Contact',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteContact(contact.id);
+      if (res.success) {
+        showNotice('Contact purged permanently.');
+        setDeviceContacts((prev) => prev.filter((c) => c.id !== contact.id));
+        setDeviceContactsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Failed to delete contact: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Administrative delete call log
+  const handleAdminDeleteCallLog = async (log) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Call Log',
+      message: `Are you sure you want to permanently delete call log for "${log.contactName || log.phoneNumber}" as Super Admin?`,
+      confirmText: 'Purge Call Log',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteCallLog(log.id);
+      if (res.success) {
+        showNotice('Call log purged permanently.');
+        setDeviceCallLogs((prev) => prev.filter((l) => l.id !== log.id));
+        setDeviceCallLogsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Failed to delete call log: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Administrative delete timeline event
+  const handleAdminDeleteTimelineEvent = async (ev) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Timeline Event',
+      message: `Are you sure you want to permanently delete "${ev.eventType}" for "${ev.appName || ev.packageName}" as Super Admin?`,
+      confirmText: 'Purge Event',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteTimelineEvent(ev.id);
+      if (res.success) {
+        showNotice('Timeline event purged permanently.');
+        setDeviceTimelineEvents((prev) => prev.filter((item) => item.id !== ev.id));
+        setDeviceTimelineTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Purge Failed',
+        message: 'Failed to delete timeline event: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
   // Initial load
   useEffect(() => {
     if (isAdmin) {
@@ -405,7 +1017,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
 
     const urlUserId = searchParams.get('userId');
     const urlDeviceId = searchParams.get('deviceId');
-    const urlTab = searchParams.get('tab') === 'notifications' ? 'notifications' : 'screenshots';
+    const rawTab = searchParams.get('tab');
+    const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', ...telemetryTabKeys];
+    const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
       const foundUser = (users || []).find((u) => String(u.id) === String(urlUserId)) || {
@@ -426,8 +1041,13 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setSelectedDevice(foundDevice);
         setDeviceSubTab(urlTab);
         fetchDeviceScreenshots(foundDevice, deviceScreenshotTypeFilter);
-        // Pre-fetch device notifications immediately upon entering device folder
         fetchAdminDeviceNotifications(foundDevice);
+        fetchAdminDeviceContacts(foundDevice);
+        fetchAdminDeviceCallLogs(foundDevice);
+        fetchAdminDeviceGallery(foundDevice);
+        fetchAdminDeviceTimeline(foundDevice);
+        fetchAllAdminDeviceTelemetry(foundDevice);
+        fetchAdminDeviceBlockedAttempts(foundDevice);
       } else {
         setSelectedDevice(null);
         setDeviceSubTab('screenshots');
@@ -436,6 +1056,19 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setDeviceScreenshotsPagination(null);
         setDeviceNotifications([]);
         setDeviceNotificationsTotal(null);
+        setDeviceContacts([]);
+        setDeviceContactsTotal(null);
+        setDeviceCallLogs([]);
+        setDeviceCallLogsTotal(null);
+        setDeviceGalleryMedia([]);
+        setDeviceGalleryCounts({ photos: 0, videos: 0, total: 0 });
+        setDeviceGalleryTotal(null);
+        setDeviceTimelineEvents([]);
+        setDeviceTimelineTotal(null);
+        setAdminTelemetryData({});
+        setAdminTelemetryTotals({});
+        setDeviceBlockedAttempts([]);
+        setDeviceBlockedAttemptsTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -446,6 +1079,19 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setDeviceScreenshotsPagination(null);
       setDeviceNotifications([]);
       setDeviceNotificationsTotal(null);
+      setDeviceContacts([]);
+      setDeviceContactsTotal(null);
+      setDeviceCallLogs([]);
+      setDeviceCallLogsTotal(null);
+      setDeviceGalleryMedia([]);
+      setDeviceGalleryCounts({ photos: 0, videos: 0, total: 0 });
+      setDeviceGalleryTotal(null);
+      setDeviceTimelineEvents([]);
+      setDeviceTimelineTotal(null);
+      setAdminTelemetryData({});
+      setAdminTelemetryTotals({});
+      setDeviceBlockedAttempts([]);
+      setDeviceBlockedAttemptsTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -802,8 +1448,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                   </div>
                 </div>
 
-                {/* Level 3 Sub-tabs: Screenshots vs Notifications Received */}
-                <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
+                {/* Level 3 Sub-tabs: Screenshots vs Notifications vs Contacts vs Call Logs */}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px' }}>
                   <button
                     onClick={() => {
                       const uid = selectedDevice.userId || selectedUserForDevices?.id;
@@ -826,6 +1472,99 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                   >
                     <Bell size={15} weight="bold" />
                     <span>Notifications Received ({deviceNotificationsTotal !== null ? deviceNotificationsTotal : (selectedDevice?.notificationsCount ?? deviceNotifications.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=contacts');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'contacts' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <AddressBook size={15} weight="bold" />
+                    <span>Contacts ({deviceContactsTotal !== null ? deviceContactsTotal : (selectedDevice?.contactsCount ?? deviceContacts.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=call-logs');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'call-logs' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <PhoneCall size={15} weight="bold" />
+                    <span>Call Logs ({deviceCallLogsTotal !== null ? deviceCallLogsTotal : (selectedDevice?.callLogsCount ?? deviceCallLogs.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=gallery');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'gallery' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <FilmStrip size={15} weight="bold" />
+                    <span>Photos &amp; Videos ({deviceGalleryTotal !== null ? deviceGalleryTotal : (selectedDevice?.galleryCount ?? deviceGalleryMedia.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=timeline');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'timeline' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <ClockCounterClockwise size={15} weight="bold" />
+                    <span>Activity Timeline ({deviceTimelineTotal !== null ? deviceTimelineTotal : (selectedDevice?.timelineCount ?? deviceTimelineEvents.length)})</span>
+                  </button>
+
+                  {TELEMETRY_TAB_CONFIGS.map((cfg) => {
+                    const TabIcon = cfg.Icon;
+                    const total = adminTelemetryTotals[cfg.key] !== undefined
+                      ? adminTelemetryTotals[cfg.key]
+                      : (selectedDevice?.[cfg.countProp] ?? (adminTelemetryData[cfg.key]?.length || 0));
+                    return (
+                      <button
+                        key={cfg.key}
+                        onClick={() => {
+                          const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                          navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=' + cfg.key);
+                        }}
+                        className={`btn btn-sm ${deviceSubTab === cfg.key ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                      >
+                        <TabIcon size={15} weight="bold" />
+                        <span>{cfg.label} ({total})</span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=live-stream');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'live-stream' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Broadcast size={15} weight="bold" />
+                    <span>Live Stream</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=web-blocker');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'web-blocker' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <ShieldWarning size={15} weight="bold" />
+                    <span>Web Blocker ({deviceBlockedAttemptsTotal !== null ? deviceBlockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? deviceBlockedAttempts.length)})</span>
                   </button>
                 </div>
 
@@ -868,6 +1607,19 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                         <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
                           <b>{deviceScreenshotsTotal !== null ? deviceScreenshotsTotal : (selectedDevice?.count ?? deviceScreenshots.length)}</b> captures
                         </span>
+
+                        {deviceScreenshots.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdminDeleteAllDeviceScreenshots(selectedDevice, deviceScreenshotTypeFilter)}
+                            className="btn btn-danger btn-sm"
+                            style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                            title="Delete all screenshots in this tab"
+                          >
+                            <Trash size={14} weight="bold" />
+                            <span>Delete All</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                     {/* Screenshots of this device */}
@@ -992,7 +1744,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                       </div>
                     )}
                   </>
-                ) : (
+                ) : deviceSubTab === 'notifications' ? (
                   /* Notifications Sub-tab in Admin Level 3 */
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     {/* Search & Notification-Specific Filters Bar */}
@@ -1055,6 +1807,19 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                         <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
                           <b>{filteredAdminNotifications.length}</b> notifications
                         </span>
+
+                        {deviceNotifications.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdminDeleteAllNotifications(selectedDevice)}
+                            className="btn btn-danger btn-sm"
+                            style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                            title="Delete all notifications for this device"
+                          >
+                            <Trash size={14} weight="bold" />
+                            <span>Delete All</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1145,10 +1910,12 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                                   </span>
 
                                   <button
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(notif.content);
-                                      setAdminCopiedId(notif.id);
-                                      setTimeout(() => setAdminCopiedId(null), 2000);
+                                    onClick={async () => {
+                                      const ok = await copyToClipboard(notif.content);
+                                      if (ok) {
+                                        setAdminCopiedId(notif.id);
+                                        setTimeout(() => setAdminCopiedId(null), 2000);
+                                      }
                                     }}
                                     className="btn btn-ghost btn-sm"
                                     style={{ padding: '3px 8px', fontSize: '11.5px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
@@ -1187,6 +1954,78 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                       </div>
                     )}
                   </div>
+                ) : deviceSubTab === 'contacts' ? (
+                  <DeviceContactsTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    contacts={deviceContacts}
+                    loading={deviceContactsLoading}
+                    onRefresh={() => fetchAdminDeviceContacts(selectedDevice)}
+                    onDelete={handleAdminDeleteContact}
+                    onDeleteAll={() => handleAdminDeleteAllContacts(selectedDevice)}
+                  />
+                ) : deviceSubTab === 'call-logs' ? (
+                  <DeviceCallLogsTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    callLogs={deviceCallLogs}
+                    loading={deviceCallLogsLoading}
+                    onRefresh={() => fetchAdminDeviceCallLogs(selectedDevice)}
+                    onDelete={handleAdminDeleteCallLog}
+                    onDeleteAll={(opts) => handleAdminDeleteAllCallLogs(selectedDevice, opts)}
+                  />
+                ) : deviceSubTab === 'gallery' ? (
+                  <DeviceGalleryTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    media={deviceGalleryMedia}
+                    counts={deviceGalleryCounts}
+                    loading={deviceGalleryLoading}
+                    onRefresh={() => fetchAdminDeviceGallery(selectedDevice)}
+                    onSelectMedia={onSelectScreenshot}
+                    onDelete={handleAdminDeleteGalleryMedia}
+                    onDeleteAll={(opts) => handleAdminDeleteAllGallery(selectedDevice, opts)}
+                  />
+                ) : deviceSubTab === 'timeline' ? (
+                  <DeviceTimelineTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    events={deviceTimelineEvents}
+                    loading={deviceTimelineLoading}
+                    onRefresh={() => fetchAdminDeviceTimeline(selectedDevice)}
+                    onDelete={handleAdminDeleteTimelineEvent}
+                    onDeleteAll={(opts) => handleAdminDeleteAllTimeline(selectedDevice, opts)}
+                  />
+                ) : deviceSubTab === 'live-stream' ? (
+                  <DeviceLiveStreamTab
+                    deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                  />
+                ) : deviceSubTab === 'web-blocker' ? (
+                  <DeviceWebsitesTab
+                    deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                    attempts={deviceBlockedAttempts}
+                    attemptsLoading={deviceBlockedAttemptsLoading}
+                    onRefreshAttempts={() => fetchAdminDeviceBlockedAttempts(selectedDevice)}
+                    onDeleteAttempt={handleAdminDeleteBlockedAttempt}
+                    onDeleteAllAttempts={() => handleAdminDeleteAllBlockedAttempts(selectedDevice)}
+                  />
+                ) : (
+                  <DeviceTelemetryTab
+                    resourceKey={deviceSubTab}
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    items={adminTelemetryData[deviceSubTab] || []}
+                    loading={Boolean(adminTelemetryLoadingMap[deviceSubTab])}
+                    onRefresh={() => fetchAdminDeviceTelemetry(deviceSubTab, selectedDevice)}
+                    onDelete={(item) => handleAdminDeleteTelemetryItem(deviceSubTab, item)}
+                    onDeleteAll={() => handleAdminDeleteAllTelemetry(deviceSubTab, selectedDevice)}
+                  />
                 )}
               </div>
             ) : selectedUserForDevices ? (
@@ -1613,8 +2452,23 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                 </button>
               )}
 
-              <div style={{ marginLeft: 'auto', fontSize: '12.5px', color: 'var(--text-muted)' }}>
-                Showing <b>{screenshots.length}</b> of <b>{pagination.total}</b> items
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                  Showing <b>{screenshots.length}</b> of <b>{pagination.total}</b> items
+                </span>
+
+                {pagination.total > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleAdminDeleteAllGlobalScreenshots}
+                    className="btn btn-danger btn-sm"
+                    style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                    title="Delete all matching screenshots"
+                  >
+                    <Trash size={14} weight="bold" />
+                    <span>Delete All</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1854,9 +2708,9 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                       Account Secret Code (Pairing Credential)
                     </span>
                     <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(selectedUserForKeys.secretCode);
-                        showNotice('Secret code copied to clipboard.');
+                      onClick={async () => {
+                        const ok = await copyToClipboard(selectedUserForKeys.secretCode);
+                        if (ok) showNotice('Secret code copied to clipboard.');
                       }}
                       className="btn btn-secondary btn-sm"
                       style={{ padding: '2px 8px', fontSize: '11px', height: '24px' }}

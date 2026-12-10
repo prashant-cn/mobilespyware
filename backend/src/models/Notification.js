@@ -247,6 +247,51 @@ class Notification {
     const row = db.prepare(query).get(...params);
     return row ? row.count : 0;
   }
+
+  static deleteManyAdmin({ userId, deviceId, search } = {}) {
+    const conditions = ['1=1'];
+    const params = [];
+
+    if (userId) {
+      conditions.push('n.user_id = ?');
+      params.push(userId);
+    }
+
+    if (deviceId !== undefined && deviceId !== null && deviceId !== '') {
+      if (deviceId === '__unknown__' || deviceId === 'unknown') {
+        conditions.push("(n.device_id IS NULL OR n.device_id = '' OR n.device_id = '__unknown__')");
+      } else {
+        conditions.push('n.device_id = ?');
+        params.push(deviceId);
+      }
+    }
+
+    if (search && search.trim()) {
+      const term = `%${search.trim()}%`;
+      conditions.push(`(
+        n.content LIKE ? OR
+        n.device_id LIKE ? OR
+        n.brand LIKE ? OR
+        n.model LIKE ? OR
+        n.package_name LIKE ? OR
+        u.name LIKE ? OR
+        u.email LIKE ?
+      )`);
+      params.push(term, term, term, term, term, term, term);
+    }
+
+    const whereClause = conditions.join(' AND ');
+    const res = db.prepare(`
+      DELETE FROM notifications
+      WHERE id IN (
+        SELECT n.id
+        FROM notifications n
+        LEFT JOIN users u ON u.id = n.user_id
+        WHERE ${whereClause}
+      )
+    `).run(...params);
+    return res.changes || 0;
+  }
 }
 
 module.exports = Notification;

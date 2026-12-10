@@ -76,6 +76,280 @@ function initSchema() {
       FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS contacts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      name TEXT NOT NULL,
+      phone_number TEXT,
+      email TEXT,
+      company TEXT,
+      notes TEXT,
+      external_id TEXT,
+      normalized_phone TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS call_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      phone_number TEXT NOT NULL,
+      contact_name TEXT,
+      call_type TEXT DEFAULT 'incoming',
+      duration_seconds INTEGER DEFAULT 0,
+      called_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      sim_slot TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gallery_media (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      media_type TEXT NOT NULL DEFAULT 'photo',
+      filename TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      width INTEGER DEFAULT 0,
+      height INTEGER DEFAULT 0,
+      duration_seconds REAL DEFAULT 0,
+      title TEXT,
+      album TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      taken_at DATETIME,
+      file_hash TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS timeline_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      package_name TEXT NOT NULL,
+      app_name TEXT,
+      class_name TEXT,
+      event_type TEXT NOT NULL,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sms_messages (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      external_id TEXT,
+      address TEXT NOT NULL,
+      body TEXT,
+      sms_type TEXT NOT NULL DEFAULT 'INBOX',
+      is_read INTEGER DEFAULT 0,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS device_locations (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      latitude REAL NOT NULL,
+      longitude REAL NOT NULL,
+      accuracy_meters REAL,
+      altitude REAL,
+      speed_mps REAL,
+      provider TEXT,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS device_emails (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      source TEXT NOT NULL DEFAULT 'DEVICE_ACCOUNT',
+      email TEXT NOT NULL,
+      owner_name TEXT,
+      account_type TEXT,
+      recipient TEXT,
+      subject TEXT,
+      body TEXT,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS keyword_matches (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      keyword TEXT NOT NULL,
+      detected_in TEXT NOT NULL,
+      message TEXT,
+      notify_to_email INTEGER DEFAULT 0,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wifi_networks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      ssid TEXT NOT NULL,
+      bssid TEXT,
+      capabilities TEXT,
+      rssi_dbm INTEGER,
+      frequency_mhz INTEGER,
+      is_connected INTEGER DEFAULT 0,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS installed_apps (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      package_name TEXT NOT NULL,
+      app_name TEXT,
+      version_name TEXT,
+      version_code INTEGER,
+      is_system_app INTEGER DEFAULT 0,
+      is_ai_tool INTEGER DEFAULT 0,
+      first_install_time INTEGER,
+      last_update_time INTEGER,
+      total_count INTEGER,
+      non_system_count INTEGER,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS browser_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      title TEXT,
+      url TEXT NOT NULL,
+      browser_package TEXT,
+      entry_type TEXT NOT NULL DEFAULT 'HISTORY',
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      collected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stream_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      brand TEXT,
+      model TEXT,
+      is_live INTEGER DEFAULT 0,
+      frame_mime TEXT DEFAULT 'image/jpeg',
+      width INTEGER DEFAULT 0,
+      height INTEGER DEFAULT 0,
+      frame_timestamp INTEGER DEFAULT 0,
+      frame_count INTEGER DEFAULT 0,
+      last_frame_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS website_rules (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      blacklist_json TEXT NOT NULL DEFAULT '[]',
+      whitelist_json TEXT NOT NULL DEFAULT '[]',
+      whitelist_only INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS blocked_website_attempts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      domain TEXT NOT NULL,
+      url TEXT NOT NULL,
+      browser_package TEXT,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -85,13 +359,43 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_notifications_device ON notifications(device_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_notifications_pkg ON notifications(package_name);
+    CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts(user_id);
+    CREATE INDEX IF NOT EXISTS idx_contacts_device ON contacts(device_id);
+    CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(name);
+    CREATE INDEX IF NOT EXISTS idx_contacts_phone ON contacts(phone_number);
+    CREATE INDEX IF NOT EXISTS idx_contacts_created ON contacts(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_call_logs_user ON call_logs(user_id);
+    CREATE INDEX IF NOT EXISTS idx_call_logs_device ON call_logs(device_id);
+    CREATE INDEX IF NOT EXISTS idx_call_logs_type ON call_logs(call_type);
+    CREATE INDEX IF NOT EXISTS idx_call_logs_called_at ON call_logs(called_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_gallery_user ON gallery_media(user_id);
+    CREATE INDEX IF NOT EXISTS idx_gallery_device ON gallery_media(device_id);
+    CREATE INDEX IF NOT EXISTS idx_gallery_type ON gallery_media(media_type);
+    CREATE INDEX IF NOT EXISTS idx_gallery_album ON gallery_media(album);
+    CREATE INDEX IF NOT EXISTS idx_gallery_created ON gallery_media(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_timeline_user ON timeline_events(user_id);
+    CREATE INDEX IF NOT EXISTS idx_timeline_device ON timeline_events(device_id);
+    CREATE INDEX IF NOT EXISTS idx_timeline_type ON timeline_events(event_type);
+    CREATE INDEX IF NOT EXISTS idx_timeline_pkg ON timeline_events(package_name);
+    CREATE INDEX IF NOT EXISTS idx_timeline_ts ON timeline_events(event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_timeline_dedup ON timeline_events(user_id, device_id, package_name, event_type, event_timestamp);
+    CREATE INDEX IF NOT EXISTS idx_sms_user_device ON sms_messages(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_location_user_device ON device_locations(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_emails_user_device ON device_emails(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_keywords_user_device ON keyword_matches(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_wifi_user_device ON wifi_networks(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_apps_user_device ON installed_apps(user_id, device_id, package_name);
+    CREATE INDEX IF NOT EXISTS idx_browser_user_device ON browser_history(user_id, device_id, event_timestamp DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_stream_user_device ON stream_sessions(user_id, device_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_website_rules_user_device ON website_rules(user_id, device_id);
+    CREATE INDEX IF NOT EXISTS idx_blocked_attempts_user_device ON blocked_website_attempts(user_id, device_id, event_timestamp DESC);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist
   try {
     const tableInfo = db.prepare(`PRAGMA table_info(screenshots)`).all();
     const existingCols = new Set(tableInfo.map(col => col.name));
-    
+
     if (!existingCols.has('device_id')) {
       db.exec('ALTER TABLE screenshots ADD COLUMN device_id TEXT;');
     }
@@ -143,6 +447,94 @@ function initSchema() {
     const existingApiKeyCols = new Set(apiKeyTableInfo.map(col => col.name));
     if (!existingApiKeyCols.has('raw_key')) {
       db.exec("ALTER TABLE api_keys ADD COLUMN raw_key TEXT;");
+    }
+
+    // Contacts duplicacy migration: normalized_phone + deduplicate existing rows
+    const contactCols = new Set(db.prepare(`PRAGMA table_info(contacts)`).all().map(c => c.name));
+    if (!contactCols.has('normalized_phone')) {
+      db.exec("ALTER TABLE contacts ADD COLUMN normalized_phone TEXT;");
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_contacts_normalized_phone ON contacts(user_id, device_id, normalized_phone);");
+
+    const normalizePhone = (val) => {
+      if (!val) return '';
+      return String(val).trim().replace(/[\s\-().]/g, '').toLowerCase();
+    };
+    const contactsToNormalize = db.prepare("SELECT id, phone_number FROM contacts WHERE normalized_phone IS NULL").all();
+    const updateNormStmt = db.prepare("UPDATE contacts SET normalized_phone = ? WHERE id = ?");
+    for (const c of contactsToNormalize) {
+      updateNormStmt.run(normalizePhone(c.phone_number), c.id);
+    }
+
+    // Deduplicate existing contacts per (user_id, device_id, normalized_phone) or name+email
+    const allContacts = db.prepare(`
+      SELECT id, user_id, COALESCE(device_id, '') as dev, COALESCE(normalized_phone, '') as nphone,
+             LOWER(TRIM(name)) as lname, LOWER(TRIM(COALESCE(email, ''))) as lemail
+      FROM contacts
+      ORDER BY updated_at DESC, created_at DESC
+    `).all();
+    const seenContactKeys = new Set();
+    const duplicateContactIds = [];
+    for (const c of allContacts) {
+      const key = c.nphone
+        ? `p:${c.user_id}:${c.dev}:${c.nphone}`
+        : `n:${c.user_id}:${c.dev}:${c.lname}:${c.lemail}`;
+      if (seenContactKeys.has(key)) {
+        duplicateContactIds.push(c.id);
+      } else {
+        seenContactKeys.add(key);
+      }
+    }
+    if (duplicateContactIds.length > 0) {
+      const delContactStmt = db.prepare("DELETE FROM contacts WHERE id = ?");
+      for (const id of duplicateContactIds) delContactStmt.run(id);
+      console.log(`[Database] Deduplicated ${duplicateContactIds.length} duplicate contact record(s).`);
+    }
+
+    // Gallery Media duplicacy migration: file_hash + backfill + deduplicate existing rows
+    const galleryCols = new Set(db.prepare(`PRAGMA table_info(gallery_media)`).all().map(c => c.name));
+    if (!galleryCols.has('file_hash')) {
+      db.exec("ALTER TABLE gallery_media ADD COLUMN file_hash TEXT;");
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_gallery_file_hash ON gallery_media(user_id, device_id, file_hash);");
+
+    const { getGalleryFilePath, unlinkGalleryFile } = require('../utils/fileHelper');
+    const galleryToHash = db.prepare("SELECT * FROM gallery_media WHERE file_hash IS NULL").all();
+    const updateHashStmt = db.prepare("UPDATE gallery_media SET file_hash = ? WHERE id = ?");
+    for (const m of galleryToHash) {
+      const fp = getGalleryFilePath(m);
+      if (fp && fs.existsSync(fp)) {
+        try {
+          const buf = fs.readFileSync(fp);
+          const hash = crypto.createHash('sha256').update(buf).digest('hex');
+          updateHashStmt.run(hash, m.id);
+        } catch {}
+      }
+    }
+
+    const allGallery = db.prepare(`
+      SELECT * FROM gallery_media
+      WHERE file_hash IS NOT NULL AND TRIM(file_hash) != ''
+      ORDER BY created_at ASC
+    `).all();
+    const seenGalleryKeys = new Set();
+    const dupGalleryRows = [];
+    for (const m of allGallery) {
+      const dev = (m.device_id && m.device_id !== '__unknown__') ? m.device_id : '';
+      const key = `${m.user_id}:${dev}:${m.file_hash}`;
+      if (seenGalleryKeys.has(key)) {
+        dupGalleryRows.push(m);
+      } else {
+        seenGalleryKeys.add(key);
+      }
+    }
+    if (dupGalleryRows.length > 0) {
+      const delGalleryStmt = db.prepare("DELETE FROM gallery_media WHERE id = ?");
+      for (const m of dupGalleryRows) {
+        unlinkGalleryFile(m);
+        delGalleryStmt.run(m.id);
+      }
+      console.log(`[Database] Deduplicated ${dupGalleryRows.length} duplicate gallery media item(s).`);
     }
 
     // Ensure Super Admin account exists: admin@shotvault.com / admin123

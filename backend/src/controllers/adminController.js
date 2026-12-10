@@ -288,6 +288,48 @@ class AdminController {
   }
 
   /**
+   * DELETE /api/v1/admin/screenshots
+   * Bulk delete matching screenshots by userId / deviceId / screenShotType / search
+   */
+  static async deleteManyScreenshots(req, res) {
+    try {
+      const search = (req.query.search || req.body?.search || '').trim();
+      const userId = (req.query.userId || req.body?.userId || '').trim();
+      const deviceId = (req.query.deviceId || req.body?.deviceId || '').trim();
+      const brand = (req.query.brand || req.body?.brand || '').trim();
+      const model = (req.query.model || req.body?.model || '').trim();
+      const packageName = (req.query.packageName || req.body?.packageName || '').trim();
+      const screenShotType = (req.query.screenShotType || req.body?.screenShotType || '').trim();
+
+      const deletedRows = Screenshot.adminDeleteMany({
+        search,
+        userId,
+        deviceId,
+        brand,
+        model,
+        packageName,
+        screenShotType
+      });
+
+      for (const s of deletedRows) {
+        unlinkScreenshotFile(s);
+      }
+
+      return res.json({
+        success: true,
+        message: `Purged ${deletedRows.length} screenshot${deletedRows.length === 1 ? '' : 's'} permanently.`,
+        deletedCount: deletedRows.length
+      });
+    } catch (err) {
+      console.error('[AdminController.deleteManyScreenshots] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to bulk delete screenshots.'
+      });
+    }
+  }
+
+  /**
    * PATCH /api/v1/admin/users/:id/role
    * Update a user's role (admin / user)
    */

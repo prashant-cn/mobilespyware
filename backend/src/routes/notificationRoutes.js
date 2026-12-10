@@ -1,21 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const NotificationController = require('../controllers/notificationController');
-const apiKeyAuth = require('../middlewares/apiKeyAuth');
+const apiKeyOrAuthMiddleware = require('../middlewares/apiKeyOrAuth');
 const { authMiddleware } = require('../middlewares/authMiddleware');
-
-// Accept API Key (header/query/body) OR Session JWT
-function apiKeyOrAuthMiddleware(req, res, next) {
-  const hasApiKey = req.headers['x-api-key'] ||
-    (req.headers.authorization && req.headers.authorization.startsWith('Bearer ak_')) ||
-    req.query.api_key ||
-    (req.body && req.body.api_key);
-
-  if (hasApiKey) {
-    return apiKeyAuth(req, res, next);
-  }
-  return authMiddleware(req, res, next);
-}
 
 // 1. App Ingestion Endpoint: POST /api/v1/notifications/received
 // Accepts up to 300 characters string + device attributes (deviceId, brand, model, packageName)

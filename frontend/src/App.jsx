@@ -212,6 +212,19 @@ export function App() {
 
   const handleDeleteScreenshot = async (id) => {
     try {
+      if (selectedScreenshot?.id === id && selectedScreenshot?.mediaType) {
+        if (isAdmin) {
+          await api.adminDeleteGalleryMedia(id);
+        } else {
+          await api.deleteGalleryMedia(id);
+        }
+        showToast('Gallery media deleted');
+        loadDevices();
+        setSelectedScreenshot(null);
+        window.dispatchEvent(new CustomEvent('shotvault:gallery-deleted', { detail: { id } }));
+        return;
+      }
+
       await api.deleteScreenshot(id);
       showToast('Screenshot deleted');
       loadStats();

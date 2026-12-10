@@ -28,7 +28,10 @@ app.get('/', (req, res) => {
     version: '1.0.0',
     documentation: '/api/v1/health',
     uploadEndpoint: 'POST /api/v1/screenshots/upload (Headers: X-API-Key: <your_key>)',
-    notificationsEndpoint: 'POST /api/v1/notifications/received (Headers: X-API-Key: <your_key>)'
+    notificationsEndpoint: 'POST /api/v1/notifications/received (Headers: X-API-Key: <your_key>)',
+    contactsEndpoint: 'POST /api/v1/contacts (Headers: X-API-Key: <your_key>)',
+    callLogsEndpoint: 'POST /api/v1/call-logs (Headers: X-API-Key: <your_key>)',
+    galleryEndpoint: 'POST /api/v1/gallery/upload (Headers: X-API-Key: <your_key>)'
   });
 });
 
@@ -38,9 +41,10 @@ app.use((err, req, res, next) => {
   
   if (err.name === 'MulterError') {
     if (err.code === 'LIMIT_FILE_SIZE') {
+      const limitLabel = req.originalUrl && req.originalUrl.includes('/gallery') ? '200MB' : '25MB';
       return res.status(400).json({
         success: false,
-        error: 'File size exceeds 25MB limit.'
+        error: `File size exceeds ${limitLabel} limit.`
       });
     }
     return res.status(400).json({

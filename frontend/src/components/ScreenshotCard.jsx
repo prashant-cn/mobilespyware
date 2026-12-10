@@ -9,18 +9,20 @@ import {
   DeviceMobile,
   Package
 } from '@phosphor-icons/react';
-import { getMediaUrl, getPublicShareUrl } from '../services/api';
+import { getMediaUrl, getPublicShareUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 
 export function ScreenshotCard({ screenshot, onSelect, onDelete }) {
   const [copied, setCopied] = useState(false);
   const { confirm } = useDialog();
 
-  const handleCopyLink = (e) => {
+  const handleCopyLink = async (e) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(getPublicShareUrl(screenshot.url));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyToClipboard(getPublicShareUrl(screenshot.url));
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleDownload = (e) => {

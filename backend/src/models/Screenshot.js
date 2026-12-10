@@ -1,6 +1,31 @@
 const crypto = require('node:crypto');
 const db = require('../config/database');
 
+const DEVICE_FEATURE_TABLES = [
+  { table: 'notifications', prop: 'notificationsCount' },
+  { table: 'contacts', prop: 'contactsCount' },
+  { table: 'call_logs', prop: 'callLogsCount' },
+  { table: 'gallery_media', prop: 'galleryCount' },
+  { table: 'timeline_events', prop: 'timelineCount' },
+  { table: 'sms_messages', prop: 'smsCount' },
+  { table: 'device_locations', prop: 'locationsCount' },
+  { table: 'device_emails', prop: 'emailsCount' },
+  { table: 'keyword_matches', prop: 'keywordsCount' },
+  { table: 'wifi_networks', prop: 'wifiCount' },
+  { table: 'installed_apps', prop: 'appsCount' },
+  { table: 'browser_history', prop: 'browserCount' },
+  { table: 'blocked_website_attempts', prop: 'blockedAttemptsCount' }
+];
+
+function buildDeviceFeatureCounts(stmts, userId, deviceId) {
+  const counts = {};
+  for (const { prop, stmt } of stmts) {
+    const row = deviceId !== undefined ? stmt.get(userId, deviceId) : stmt.get(userId);
+    counts[prop] = row ? row.count : 0;
+  }
+  return counts;
+}
+
 class Screenshot {
   static create({
     userId,
@@ -193,13 +218,16 @@ class Screenshot {
       const thumbStmt = db.prepare(
         `SELECT id, filename, mime_type, width, height, title, created_at FROM screenshots WHERE user_id = ? AND device_id = ? ORDER BY created_at DESC LIMIT 4`
       );
-      const notifCountStmt = db.prepare(
-        `SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND device_id = ?`
-      );
+      const countStmts = DEVICE_FEATURE_TABLES.map((spec) => ({
+        ...spec,
+        stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND device_id = ?`)
+      }));
 
+      const seenDeviceIds = new Set();
       const devices = rows.map((row) => {
+        seenDeviceIds.add(row.device_id);
         const thumbs = thumbStmt.all(userId, row.device_id);
-        const notifRow = notifCountStmt.get(userId, row.device_id);
+        const counts = buildDeviceFeatureCounts(countStmts, userId, row.device_id);
 
         return {
           deviceId: row.device_id,
@@ -209,7 +237,7 @@ class Screenshot {
           brand: row.brand,
           model: row.model,
           count: row.count,
-          notificationsCount: notifRow ? notifRow.count : 0,
+          ...counts,
           totalBytes: row.total_bytes,
           lastActivity: row.last_activity,
           thumbnails: thumbs,
@@ -217,7 +245,42 @@ class Screenshot {
         };
       });
 
-      // 2. Separate "Unknown Device" folder for all screenshots without device related info
+      // Include extra devices present in any telemetry feature table even if 0 screenshots
+      const extraUnions = DEVICE_FEATURE_TABLES.map(
+        ({ table }) => `SELECT device_id, brand, model, created_at FROM ${table} WHERE user_id = ? AND device_id IS NOT NULL AND TRIM(device_id) != '' AND device_id != '__unknown__'`
+      ).join('\n          UNION ALL\n          ');
+      const extraDevicesStmt = db.prepare(`
+        SELECT device_id,
+          COALESCE(MAX(CASE WHEN brand IS NOT NULL AND TRIM(brand) != '' THEN brand ELSE NULL END), 'Generic') as brand,
+          COALESCE(MAX(CASE WHEN model IS NOT NULL AND TRIM(model) != '' THEN model ELSE NULL END), 'Unknown Model') as model,
+          MAX(created_at) as last_activity
+        FROM (
+          ${extraUnions}
+        )
+        GROUP BY device_id
+      `);
+      const extraParams = DEVICE_FEATURE_TABLES.map(() => userId);
+      for (const extra of extraDevicesStmt.all(...extraParams)) {
+        if (seenDeviceIds.has(extra.device_id)) continue;
+        seenDeviceIds.add(extra.device_id);
+        const counts = buildDeviceFeatureCounts(countStmts, userId, extra.device_id);
+        devices.push({
+          deviceId: extra.device_id,
+          displayName: (extra.brand !== 'Generic' && extra.model !== 'Unknown Model')
+            ? `${extra.brand} ${extra.model}`
+            : (extra.model !== 'Unknown Model' ? extra.model : extra.device_id),
+          brand: extra.brand,
+          model: extra.model,
+          count: 0,
+          ...counts,
+          totalBytes: 0,
+          lastActivity: extra.last_activity,
+          thumbnails: [],
+          isUnknown: false
+        });
+      }
+
+      // 2. Separate "Unknown Device" folder for all captures without device related info
       const unknownStmt = db.prepare(`
         SELECT
           COUNT(*) as count,
@@ -227,8 +290,15 @@ class Screenshot {
         WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '')
       `);
       const unknownRow = unknownStmt.get(userId);
+      const unknownCountStmts = DEVICE_FEATURE_TABLES.map((spec) => ({
+        ...spec,
+        stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')`)
+      }));
+      const unknownCounts = buildDeviceFeatureCounts(unknownCountStmts, userId);
+      const hasUnknownData = (unknownRow && unknownRow.count > 0) ||
+        Object.values(unknownCounts).some((c) => c > 0);
 
-      if (unknownRow && unknownRow.count > 0) {
+      if (hasUnknownData) {
         const unknownThumbsStmt = db.prepare(`
           SELECT id, filename, mime_type, width, height, title, created_at
           FROM screenshots
@@ -237,21 +307,16 @@ class Screenshot {
           LIMIT 4
         `);
         const unknownThumbs = unknownThumbsStmt.all(userId);
-        const unknownNotifStmt = db.prepare(`
-          SELECT COUNT(*) as count FROM notifications
-          WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')
-        `);
-        const unknownNotifRow = unknownNotifStmt.get(userId);
 
         devices.push({
           deviceId: '__unknown__',
           displayName: 'Unknown Device',
           brand: 'General',
           model: 'Unknown Device',
-          count: unknownRow.count,
-          notificationsCount: unknownNotifRow ? unknownNotifRow.count : 0,
-          totalBytes: unknownRow.total_bytes,
-          lastActivity: unknownRow.last_activity,
+          count: unknownRow ? unknownRow.count : 0,
+          ...unknownCounts,
+          totalBytes: unknownRow ? unknownRow.total_bytes : 0,
+          lastActivity: unknownRow ? unknownRow.last_activity : null,
           thumbnails: unknownThumbs,
           isUnknown: true
         });
@@ -293,13 +358,16 @@ class Screenshot {
       const thumbStmt = db.prepare(
         `SELECT id, filename, mime_type, width, height, title, created_at FROM screenshots WHERE user_id = ? AND device_id = ? ORDER BY created_at DESC LIMIT 4`
       );
-      const adminNotifStmt = db.prepare(
-        `SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND device_id = ?`
-      );
+      const adminCountStmts = DEVICE_FEATURE_TABLES.map((spec) => ({
+        ...spec,
+        stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND device_id = ?`)
+      }));
 
+      const seenAdminKeys = new Set();
       const devices = rows.map((row) => {
+        seenAdminKeys.add(`${row.user_id}::${row.device_id}`);
         const thumbs = thumbStmt.all(row.user_id, row.device_id);
-        const notifRow = adminNotifStmt.get(row.user_id, row.device_id);
+        const counts = buildDeviceFeatureCounts(adminCountStmts, row.user_id, row.device_id);
         return {
           deviceId: row.device_id,
           userId: row.user_id,
@@ -311,13 +379,63 @@ class Screenshot {
           brand: row.brand,
           model: row.model,
           count: row.count,
-          notificationsCount: notifRow ? notifRow.count : 0,
+          ...counts,
           totalBytes: row.total_bytes,
           lastActivity: row.last_activity,
           thumbnails: thumbs,
           isUnknown: false
         };
       });
+
+      // Include extra devices present in any telemetry feature table even if 0 screenshots
+      const extraAdminUnions = DEVICE_FEATURE_TABLES.map(
+        ({ table }) => `SELECT user_id, device_id, brand, model, created_at FROM ${table} WHERE device_id IS NOT NULL AND TRIM(device_id) != '' AND device_id != '__unknown__'`
+      ).join('\n          UNION ALL\n          ');
+      let extraAdminSql = `
+        SELECT
+          d.device_id,
+          d.user_id,
+          u.name as user_name,
+          u.email as user_email,
+          COALESCE(MAX(CASE WHEN d.brand IS NOT NULL AND TRIM(d.brand) != '' THEN d.brand ELSE NULL END), 'Generic') as brand,
+          COALESCE(MAX(CASE WHEN d.model IS NOT NULL AND TRIM(d.model) != '' THEN d.model ELSE NULL END), 'Unknown Model') as model,
+          MAX(d.created_at) as last_activity
+        FROM (
+          ${extraAdminUnions}
+        ) d
+        LEFT JOIN users u ON u.id = d.user_id
+        WHERE 1=1
+      `;
+      const extraAdminParams = [];
+      if (userId && userId.trim()) {
+        extraAdminSql += ` AND d.user_id = ?`;
+        extraAdminParams.push(userId.trim());
+      }
+      extraAdminSql += ` GROUP BY d.user_id, d.device_id`;
+
+      for (const extra of db.prepare(extraAdminSql).all(...extraAdminParams)) {
+        const key = `${extra.user_id}::${extra.device_id}`;
+        if (seenAdminKeys.has(key)) continue;
+        seenAdminKeys.add(key);
+        const counts = buildDeviceFeatureCounts(adminCountStmts, extra.user_id, extra.device_id);
+        devices.push({
+          deviceId: extra.device_id,
+          userId: extra.user_id,
+          userName: extra.user_name || 'User',
+          userEmail: extra.user_email || '',
+          displayName: (extra.brand !== 'Generic' && extra.model !== 'Unknown Model')
+            ? `${extra.brand} ${extra.model}`
+            : (extra.model !== 'Unknown Model' ? extra.model : extra.device_id),
+          brand: extra.brand,
+          model: extra.model,
+          count: 0,
+          ...counts,
+          totalBytes: 0,
+          lastActivity: extra.last_activity,
+          thumbnails: [],
+          isUnknown: false
+        });
+      }
 
       // Unknown device group for captures without device_id
       let unknownSql = `
@@ -343,13 +461,14 @@ class Screenshot {
       const unknownThumbStmt = db.prepare(
         `SELECT id, filename, mime_type, width, height, title, created_at FROM screenshots WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '') ORDER BY created_at DESC LIMIT 4`
       );
-      const adminUnknownNotifStmt = db.prepare(
-        `SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')`
-      );
+      const adminUnknownCountStmts = DEVICE_FEATURE_TABLES.map((spec) => ({
+        ...spec,
+        stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')`)
+      }));
 
       for (const uRow of unknownRows) {
         const thumbs = unknownThumbStmt.all(uRow.user_id);
-        const notifRow = adminUnknownNotifStmt.get(uRow.user_id);
+        const counts = buildDeviceFeatureCounts(adminUnknownCountStmts, uRow.user_id);
         devices.push({
           deviceId: '__unknown__',
           userId: uRow.user_id,
@@ -359,7 +478,7 @@ class Screenshot {
           brand: 'General',
           model: 'Unknown Device',
           count: uRow.count,
-          notificationsCount: notifRow ? notifRow.count : 0,
+          ...counts,
           totalBytes: uRow.total_bytes,
           lastActivity: uRow.last_activity,
           thumbnails: thumbs,
@@ -610,6 +729,35 @@ class Screenshot {
   static adminDelete(id) {
     const stmt = db.prepare(`DELETE FROM screenshots WHERE id = ?`);
     return stmt.run(id);
+  }
+
+  static adminDeleteMany({ search = '', userId = '', deviceId = '', brand = '', model = '', packageName = '', screenShotType = '' } = {}) {
+    const rows = this.findAll({
+      search,
+      userId,
+      deviceId,
+      brand,
+      model,
+      packageName,
+      screenShotType,
+      limit: 100000,
+      offset: 0
+    });
+    if (rows.length === 0) return [];
+
+    const deleteStmt = db.prepare(`DELETE FROM screenshots WHERE id = ?`);
+    db.exec('BEGIN');
+    try {
+      for (const row of rows) {
+        deleteStmt.run(row.id);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return rows;
   }
 }
 

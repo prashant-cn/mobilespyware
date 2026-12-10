@@ -173,6 +173,28 @@ class NotificationController {
       });
     }
   }
+
+  // DELETE /api/v1/admin/notifications (Super Admin bulk delete)
+  static adminDeleteMany(req, res) {
+    try {
+      const userId = (req.query.userId || req.body?.userId || '').trim() || null;
+      const deviceId = (req.query.deviceId || req.body?.deviceId || '').trim() || null;
+      const search = (req.query.search || req.body?.search || '').trim() || null;
+
+      const deletedCount = Notification.deleteManyAdmin({ userId, deviceId, search });
+      return res.json({
+        success: true,
+        message: `Purged ${deletedCount} notification${deletedCount === 1 ? '' : 's'} permanently.`,
+        deletedCount
+      });
+    } catch (err) {
+      console.error('Error bulk deleting admin notifications:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to bulk delete notifications: ' + err.message
+      });
+    }
+  }
 }
 
 module.exports = NotificationController;
