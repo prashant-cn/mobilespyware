@@ -17,12 +17,13 @@ class CallLogController {
         : (req.query.deviceId || null);
       const brand = !isTopLevelArray ? (req.body.brand || req.body.Brand || null) : null;
       const model = !isTopLevelArray ? (req.body.model || req.body.Model || null) : null;
+      const collectedAt = !isTopLevelArray ? (req.body.collectedAt ?? req.body.collected_at ?? null) : null;
 
       if (batchItems !== undefined) {
-        if (!Array.isArray(batchItems) || batchItems.length === 0) {
+        if (!Array.isArray(batchItems)) {
           return res.status(400).json({
             success: false,
-            error: 'callLogs array must be a non-empty array of call log objects.'
+            error: 'callLogs must be an array of call log objects.'
           });
         }
         if (batchItems.length > MAX_BATCH_CALL_LOGS) {
@@ -49,20 +50,27 @@ class CallLogController {
           }
         }
 
-        const created = CallLog.createBatch({
+        const { logs, createdCount, duplicateCount, collectedAt: finalCollectedAt } = CallLog.ingestBatch({
           userId: req.user.id,
           apiKeyId: req.apiKey ? req.apiKey.id : null,
           deviceId,
           brand,
           model,
+          collectedAt,
           items: batchItems
         });
 
-        const formatted = created.map(formatCallLog);
-        return res.status(201).json({
+        const formatted = logs.map(formatCallLog);
+        const statusCode = createdCount > 0 ? 201 : 200;
+        return res.status(statusCode).json({
           success: true,
-          message: `${formatted.length} call log${formatted.length === 1 ? '' : 's'} recorded successfully.`,
+          message: createdCount === 0 && duplicateCount > 0
+            ? `All ${duplicateCount} call log(s) already synced (duplicates skipped).`
+            : `${createdCount} call log${createdCount === 1 ? '' : 's'} recorded${duplicateCount > 0 ? `, ${duplicateCount} duplicate(s) skipped` : ''}.`,
           count: formatted.length,
+          createdCount,
+          duplicateCount,
+          collectedAt: finalCollectedAt,
           data: formatted,
           callLogs: formatted
         });
@@ -77,7 +85,7 @@ class CallLogController {
         });
       }
 
-      const log = CallLog.create({
+      const { log, duplicate } = CallLog.ingestOne({
         userId: req.user.id,
         apiKeyId: req.apiKey ? req.apiKey.id : null,
         deviceId,
@@ -87,13 +95,17 @@ class CallLogController {
         contactName: req.body.contactName ?? req.body.contact_name ?? req.body.name ?? req.body.callerName ?? null,
         callType: req.body.callType ?? req.body.call_type ?? req.body.type ?? 'incoming',
         durationSeconds: req.body.durationSeconds ?? req.body.duration_seconds ?? req.body.duration ?? 0,
-        calledAt: req.body.calledAt ?? req.body.called_at ?? req.body.timestamp ?? req.body.date ?? null,
+        timestamp: req.body.timestamp ?? req.body.eventTimestamp ?? req.body.event_timestamp ?? null,
+        calledAt: req.body.calledAt ?? req.body.called_at ?? null,
+        date: req.body.date ?? req.body.eventDate ?? req.body.event_date ?? null,
+        collectedAt,
         simSlot: req.body.simSlot ?? req.body.sim_slot ?? null
       });
 
-      return res.status(201).json({
+      return res.status(duplicate ? 200 : 201).json({
         success: true,
-        message: 'Call log recorded successfully.',
+        duplicate,
+        message: duplicate ? 'Call log already exists (duplicate skipped).' : 'Call log recorded successfully.',
         data: formatCallLog(log)
       });
     } catch (err) {

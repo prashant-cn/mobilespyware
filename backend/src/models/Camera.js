@@ -3,6 +3,7 @@ const db = require('../config/database');
 const { normalizeDeviceId, buildWhereClause } = require('../utils/telemetryHelper');
 
 const ALLOWED_LENSES = new Set(['front', 'back']);
+const ALLOWED_CONDITIONS = new Set(['any', 'unlocked', 'locked']);
 
 function canonicalDeviceKey(deviceId) {
   return normalizeDeviceId(deviceId) || '__unknown__';
@@ -26,6 +27,15 @@ function normalizeLens(val, fallback = 'back') {
   return clean;
 }
 
+function normalizeCondition(val, fallback = 'any') {
+  if (val === undefined || val === null || String(val).trim() === '') return fallback;
+  const clean = String(val).trim().toLowerCase();
+  if (!ALLOWED_CONDITIONS.has(clean)) {
+    throw new Error(`Invalid condition "${val}". Allowed values: any, unlocked, locked.`);
+  }
+  return clean;
+}
+
 function normalizeQuality(val) {
   if (val === undefined || val === null || String(val).trim() === '') return 85;
   const num = Number.parseInt(val, 10);
@@ -33,6 +43,22 @@ function normalizeQuality(val) {
     throw new Error(`Invalid quality "${val}". Expected integer 1..100.`);
   }
   return num;
+}
+
+function parseBoolFlag(val, fallback = false) {
+  if (val === undefined || val === null || String(val).trim() === '') return fallback;
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0;
+  const clean = String(val).trim().toLowerCase();
+  if (clean === 'true' || clean === '1' || clean === 'yes') return true;
+  if (clean === 'false' || clean === '0' || clean === 'no') return false;
+  throw new Error(`Invalid boolean value "${val}".`);
+}
+
+function shouldAllowCapture({ condition = 'any', locked = false }) {
+  if (condition === 'unlocked') return locked === false;
+  if (condition === 'locked') return locked === true;
+  return true; // Default 'any': never block or tamper with capture in any lock/screen state
 }
 
 class Camera {
@@ -56,10 +82,11 @@ class Camera {
     `).get(String(requestId).trim()) || null;
   }
 
-  static triggerCapture({ userId, deviceId, lens = 'back', quality = 85 }) {
+  static triggerCapture({ userId, deviceId, lens = 'back', condition = 'any', quality = 85 }) {
     if (!userId) throw new Error('User ID is required');
     const key = canonicalDeviceKey(deviceId);
     const cleanLens = normalizeLens(lens);
+    const cleanCondition = normalizeCondition(condition);
     const cleanQuality = normalizeQuality(quality);
     const now = new Date().toISOString();
 
@@ -74,10 +101,10 @@ class Camera {
 
     db.prepare(`
       INSERT INTO camera_requests (
-        id, request_id, user_id, device_id, lens, quality, status, created_at
+        id, request_id, user_id, device_id, lens, condition, quality, status, created_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-    `).run(id, requestId, userId, key, cleanLens, cleanQuality, now);
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+    `).run(id, requestId, userId, key, cleanLens, cleanCondition, cleanQuality, now);
 
     return this.getPendingRequest(userId, key);
   }
@@ -102,6 +129,50 @@ class Camera {
     `).run(now, String(requestId).trim());
   }
 
+  static upsertLockState({ userId, deviceId, locked, screenOn, timestamp = null }) {
+    if (!userId) throw new Error('User ID is required');
+    const key = canonicalDeviceKey(deviceId);
+    const isLocked = parseBoolFlag(locked, false) ? 1 : 0;
+    const isScreenOn = parseBoolFlag(screenOn, true) ? 1 : 0;
+    const cleanTs = Number.isFinite(Number(timestamp)) && Number(timestamp) > 0
+      ? Math.trunc(Number(timestamp))
+      : Date.now();
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+
+    db.prepare(`
+      INSERT INTO device_lock_states (
+        id, user_id, device_id, locked, screen_on, event_timestamp, updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, device_id) DO UPDATE SET
+        locked = excluded.locked,
+        screen_on = excluded.screen_on,
+        event_timestamp = excluded.event_timestamp,
+        updated_at = excluded.updated_at
+    `).run(id, userId, key, isLocked, isScreenOn, cleanTs, now);
+
+    return this.getLockState(userId, key);
+  }
+
+  static getLockState(userId, deviceId) {
+    if (!userId) return null;
+    const key = canonicalDeviceKey(deviceId);
+    const row = db.prepare(`
+      SELECT * FROM device_lock_states
+      WHERE user_id = ? AND device_id = ?
+      LIMIT 1
+    `).get(userId, key);
+    if (!row) return null;
+    return {
+      deviceId: row.device_id,
+      locked: Boolean(row.locked),
+      screenOn: Boolean(row.screen_on),
+      timestamp: row.event_timestamp || null,
+      updatedAt: row.updated_at || null
+    };
+  }
+
   static createPhoto({
     userId,
     apiKeyId = null,
@@ -111,12 +182,14 @@ class Camera {
     brand = null,
     model = null,
     lens = 'back',
+    width = 0,
+    height = 0,
+    deviceLocked = false,
+    screenOn = true,
     filename,
     originalName = null,
     mimeType = 'image/jpeg',
     sizeBytes = 0,
-    width = 0,
-    height = 0,
     timestamp = null
   }) {
     const key = canonicalDeviceKey(deviceId);
@@ -130,16 +203,18 @@ class Camera {
     const cleanLens = ALLOWED_LENSES.has(String(lens || '').trim().toLowerCase())
       ? String(lens).trim().toLowerCase()
       : 'back';
+    const lockedInt = parseBoolFlag(deviceLocked, false) ? 1 : 0;
+    const screenOnInt = parseBoolFlag(screenOn, true) ? 1 : 0;
 
     db.exec('BEGIN');
     try {
       db.prepare(`
         INSERT INTO camera_photos (
           id, photo_id, request_id, user_id, api_key_id, device_id, brand, model,
-          lens, filename, original_name, mime_type, size_bytes, width, height,
-          event_timestamp, created_at
+          lens, width, height, device_locked, screen_on, filename, original_name,
+          mime_type, size_bytes, event_timestamp, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         photoId,
@@ -150,12 +225,14 @@ class Camera {
         brand && String(brand).trim() ? String(brand).trim() : null,
         model && String(model).trim() ? String(model).trim() : null,
         cleanLens,
+        cleanWidth,
+        cleanHeight,
+        lockedInt,
+        screenOnInt,
         filename,
         originalName || filename,
         mimeType || 'image/jpeg',
         Math.max(0, Number.parseInt(sizeBytes, 10) || 0),
-        cleanWidth,
-        cleanHeight,
         cleanTs,
         now
       );
@@ -271,5 +348,9 @@ class Camera {
     return res.changes || 0;
   }
 }
+
+Camera.parseBoolFlag = parseBoolFlag;
+Camera.shouldAllowCapture = shouldAllowCapture;
+Camera.normalizeCondition = normalizeCondition;
 
 module.exports = Camera;

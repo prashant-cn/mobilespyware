@@ -11,6 +11,11 @@ function formatDuration(seconds = 0) {
 
 function formatCallLog(l) {
   if (!l) return null;
+  const fallbackTs = l.called_at ? Date.parse(l.called_at) : null;
+  const resolvedTs = l.event_timestamp && Number(l.event_timestamp) > 0
+    ? Number(l.event_timestamp)
+    : (Number.isFinite(fallbackTs) ? fallbackTs : null);
+
   return {
     id: l.id,
     phoneNumber: l.phone_number,
@@ -19,6 +24,9 @@ function formatCallLog(l) {
     durationSeconds: l.duration_seconds || 0,
     durationFormatted: formatDuration(l.duration_seconds || 0),
     calledAt: l.called_at || l.created_at,
+    timestamp: resolvedTs,
+    date: l.event_date || null,
+    collectedAt: l.collected_at || null,
     simSlot: l.sim_slot || null,
     deviceId: l.device_id || null,
     brand: l.brand || null,

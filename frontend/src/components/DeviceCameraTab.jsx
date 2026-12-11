@@ -7,7 +7,11 @@ import {
   DownloadSimple,
   Clock,
   Aperture,
-  X
+  X,
+  Lock,
+  LockOpen,
+  Monitor,
+  Question
 } from '@phosphor-icons/react';
 import { api, getMediaUrl } from '../services/api';
 
@@ -28,20 +32,33 @@ export function DeviceCameraTab({
   onDeletePhoto,
   onDeleteAllPhotos
 }) {
-  const [status, setStatus] = useState({ capture: false, lens: 'back', quality: 85, requestId: null });
+  const [status, setStatus] = useState({
+    capture: false,
+    lens: 'back',
+    condition: 'any',
+    quality: 85,
+    requestId: null,
+    lockState: null
+  });
   const [lens, setLens] = useState('back');
   const [quality, setQuality] = useState(85);
   const [statusLoading, setStatusLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
   const [previewPhoto, setPreviewPhoto] = useState(null);
 
-  const fetchStatus = useCallback(async () => {
+  const fetchStatusAndLockState = useCallback(async () => {
     if (!deviceId) return;
     try {
-      const res = await api.getCameraStatus({ deviceId, userId, isAdmin });
-      setStatus(res);
+      const [statusRes, lockRes] = await Promise.all([
+        api.getCameraStatus({ deviceId, userId, isAdmin }),
+        api.getCameraLockState({ deviceId, userId, isAdmin }).catch(() => null)
+      ]);
+      setStatus({
+        ...statusRes,
+        lockState: lockRes?.lockState ?? statusRes?.lockState ?? null
+      });
     } catch (err) {
-      console.error('Failed to fetch camera status:', err);
+      console.error('Failed to fetch camera & lock status:', err);
     } finally {
       setStatusLoading(false);
     }
@@ -49,38 +66,56 @@ export function DeviceCameraTab({
 
   useEffect(() => {
     setStatusLoading(true);
-    fetchStatus();
-  }, [fetchStatus]);
+    fetchStatusAndLockState();
+  }, [fetchStatusAndLockState]);
 
-  // Poll every 3s while capture is pending so photo appears automatically once device uploads
+  // Keep live lock-state fresh (5s idle, 3s while capture pending so photo appears automatically on upload)
   useEffect(() => {
-    if (!status.capture) return undefined;
+    if (!deviceId) return undefined;
+    const intervalMs = status.capture ? 3000 : 5000;
     const timer = setInterval(async () => {
       try {
         const res = await api.getCameraStatus({ deviceId, userId, isAdmin });
         setStatus(res);
-        if (!res.capture && onRefreshPhotos) {
+        if (status.capture && !res.capture && onRefreshPhotos) {
           onRefreshPhotos();
         }
       } catch {
         // ignore transient poll failures
       }
-    }, 3000);
+    }, intervalMs);
     return () => clearInterval(timer);
   }, [status.capture, deviceId, userId, isAdmin, onRefreshPhotos]);
 
+  // First check latest reported lock state so banner reflects current phone state, then allow capture in both locked/unlocked states
   const handleTrigger = async (cancel = false) => {
     setTriggering(true);
     try {
+      let latestLockState = status.lockState || null;
+      if (!cancel) {
+        try {
+          const lockCheck = await api.getCameraLockState({ deviceId, userId, isAdmin });
+          if (lockCheck && lockCheck.success) {
+            latestLockState = lockCheck.lockState ?? null;
+          }
+        } catch {
+          // continue command dispatch cleanly
+        }
+      }
+
       const res = await api.triggerCameraCommand({
         deviceId,
         userId,
         lens,
+        condition: 'any',
         quality,
         cancel,
         isAdmin
       });
-      setStatus(res);
+      setStatus({
+        ...res,
+        lockState: res?.lockState ?? latestLockState
+      });
     } catch (err) {
       console.error('Failed to trigger remote camera command:', err);
     } finally {
@@ -88,8 +123,80 @@ export function DeviceCameraTab({
     }
   };
 
+  const lockState = status.lockState || null;
+  const isReported = lockState !== null && lockState !== undefined;
+  const isLocked = Boolean(lockState?.locked);
+  const isScreenOn = lockState?.screenOn !== false;
+
+  const lockStatusUi = !isReported
+    ? {
+        badgeClass: 'badge-dim',
+        bg: 'rgba(100, 116, 139, 0.08)',
+        border: 'rgba(100, 116, 139, 0.22)',
+        label: 'Lock Status Not Reported Yet',
+        detail: 'Phone lock state will appear here once reported by the device.',
+        Icon: Question
+      }
+    : isLocked
+      ? {
+          badgeClass: 'badge-amber',
+          bg: 'rgba(245, 158, 11, 0.1)',
+          border: 'rgba(245, 158, 11, 0.28)',
+          label: isScreenOn ? 'Phone Locked • Screen On' : 'Phone Locked • Screen Off',
+          detail: 'Phone lock state is displayed for reference only — camera capture triggers immediately in any state.',
+          Icon: Lock
+        }
+      : {
+          badgeClass: 'badge-emerald',
+          bg: 'rgba(16, 185, 129, 0.1)',
+          border: 'rgba(16, 185, 129, 0.28)',
+          label: isScreenOn ? 'Phone Unlocked • Screen On' : 'Phone Unlocked • Screen Off',
+          detail: 'Phone lock state is displayed for reference only — camera capture triggers immediately in any state.',
+          Icon: LockOpen
+        };
+
+  const LockStatusIcon = lockStatusUi.Icon;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Live Phone Lock / Screen Status Banner (checked before taking photo) */}
+      <div
+        data-testid="device-lock-state-banner"
+        style={{
+          padding: '10px 16px',
+          borderRadius: 'var(--radius-md)',
+          background: lockStatusUi.bg,
+          border: `1px solid ${lockStatusUi.border}`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span
+            data-testid="device-lock-state-badge"
+            className={`badge ${lockStatusUi.badgeClass}`}
+            style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <LockStatusIcon size={14} weight="bold" />
+            <span>{lockStatusUi.label}</span>
+          </span>
+          <span style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+            {lockStatusUi.detail}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {lockState?.updatedAt && (
+            <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+              Updated {new Date(lockState.timestamp || lockState.updatedAt).toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Capture Trigger Bar */}
       <div
         className="glass-card"
@@ -132,9 +239,15 @@ export function DeviceCameraTab({
               </span>
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {status.capture
-                ? <>Pending <code>requestId</code>: <code>{status.requestId}</code> — awaiting upload from device.</>
-                : <>Device polls <code>GET /api/v1/camera/status?deviceId={deviceId}</code> every 5s.</>}
+              {status.capture ? (
+                <>
+                  Pending <code>requestId</code>: <code>{status.requestId}</code> — awaiting upload from device.
+                </>
+              ) : (
+                <>
+                  Device polls <code>GET /api/v1/camera/status?deviceId={deviceId}&amp;locked=...&amp;screenOn=...</code> every 5s.
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -189,7 +302,7 @@ export function DeviceCameraTab({
           <button
             type="button"
             onClick={() => {
-              fetchStatus();
+              fetchStatusAndLockState();
               if (onRefreshPhotos) onRefreshPhotos();
             }}
             className="btn btn-secondary btn-sm"
@@ -221,7 +334,7 @@ export function DeviceCameraTab({
               style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Camera size={14} weight="fill" />
-              <span>{triggering ? 'Sending...' : `Take Photo (${lens === 'front' ? 'Front' : 'Back'})`}</span>
+              <span>{triggering ? 'Checking & Sending...' : `Take Photo (${lens === 'front' ? 'Front' : 'Back'})`}</span>
             </button>
           )}
 
@@ -254,7 +367,7 @@ export function DeviceCameraTab({
               No remote camera photos captured yet
             </div>
             <p style={{ color: 'var(--text-muted)', fontSize: '12.5px', maxWidth: '520px', marginTop: '6px', lineHeight: 1.5 }}>
-              Select <b>Front Camera</b> or <b>Back Camera</b> and click <b>Take Photo</b> above to trigger a capture. The device will upload the captured JPEG to <code>POST /api/v1/camera/capture</code>.
+              Select <b>Front Camera</b> or <b>Back Camera</b> and click <b>Take Photo</b> above. The dashboard checks the live phone lock state first and allows capturing whether the device is locked or unlocked.
             </p>
           </div>
         </div>
@@ -268,6 +381,7 @@ export function DeviceCameraTab({
         >
           {photos.map((photo) => {
             const mediaUrl = getMediaUrl(photo.url);
+            const isLockedAtCapture = Boolean(photo.deviceLocked);
             return (
               <div
                 key={photo.id}
@@ -313,6 +427,24 @@ export function DeviceCameraTab({
                     }}
                   >
                     {photo.lens || 'back'}
+                  </span>
+                  <span
+                    data-testid="camera-photo-lock-badge"
+                    className={`badge ${isLockedAtCapture ? 'badge-amber' : 'badge-emerald'}`}
+                    style={{
+                      position: 'absolute',
+                      top: '10px',
+                      right: '10px',
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    {isLockedAtCapture ? <Lock size={11} weight="bold" /> : <LockOpen size={11} weight="bold" />}
+                    <span>{isLockedAtCapture ? 'Locked' : 'Unlocked'}</span>
                   </span>
                 </div>
 
@@ -385,6 +517,9 @@ export function DeviceCameraTab({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', fontWeight: 600 }}>
                 <Camera size={16} />
                 <span>{previewPhoto.photoId} ({previewPhoto.lens || 'back'})</span>
+                <span className={`badge ${previewPhoto.deviceLocked ? 'badge-amber' : 'badge-emerald'}`} style={{ fontSize: '10.5px' }}>
+                  {previewPhoto.deviceLocked ? 'Locked' : 'Unlocked'}
+                </span>
                 {previewPhoto.width > 0 && (
                   <span style={{ fontSize: '12px', color: '#94a3b8' }}>
                     {previewPhoto.width}×{previewPhoto.height}

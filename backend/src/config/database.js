@@ -415,6 +415,7 @@ function initSchema() {
       user_id TEXT NOT NULL,
       device_id TEXT NOT NULL,
       lens TEXT NOT NULL DEFAULT 'back',
+      condition TEXT NOT NULL DEFAULT 'any',
       quality INTEGER NOT NULL DEFAULT 85,
       status TEXT NOT NULL DEFAULT 'pending',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -432,16 +433,29 @@ function initSchema() {
       brand TEXT,
       model TEXT,
       lens TEXT DEFAULT 'back',
+      width INTEGER DEFAULT 0,
+      height INTEGER DEFAULT 0,
+      device_locked INTEGER DEFAULT 0,
+      screen_on INTEGER DEFAULT 1,
       filename TEXT NOT NULL,
       original_name TEXT,
       mime_type TEXT,
       size_bytes INTEGER DEFAULT 0,
-      width INTEGER DEFAULT 0,
-      height INTEGER DEFAULT 0,
       event_timestamp INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS device_lock_states (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      locked INTEGER NOT NULL DEFAULT 0,
+      screen_on INTEGER NOT NULL DEFAULT 1,
+      event_timestamp INTEGER,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
@@ -489,6 +503,7 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_blocked_app_attempts_user_device ON blocked_app_attempts(user_id, device_id, event_timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_camera_req_lookup ON camera_requests(user_id, device_id, status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_camera_photos_user_device ON camera_photos(user_id, device_id, created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_lock_state_user_device ON device_lock_states(user_id, device_id);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist
@@ -589,6 +604,74 @@ function initSchema() {
       const delContactStmt = db.prepare("DELETE FROM contacts WHERE id = ?");
       for (const id of duplicateContactIds) delContactStmt.run(id);
       console.log(`[Database] Deduplicated ${duplicateContactIds.length} duplicate contact record(s).`);
+    }
+
+    // Call Logs migration: collected_at, event_timestamp, event_date, normalized_phone + deduplicate existing rows
+    const callLogCols = new Set(db.prepare(`PRAGMA table_info(call_logs)`).all().map(c => c.name));
+    if (!callLogCols.has('normalized_phone')) {
+      db.exec("ALTER TABLE call_logs ADD COLUMN normalized_phone TEXT;");
+    }
+    if (!callLogCols.has('event_timestamp')) {
+      db.exec("ALTER TABLE call_logs ADD COLUMN event_timestamp INTEGER;");
+    }
+    if (!callLogCols.has('event_date')) {
+      db.exec("ALTER TABLE call_logs ADD COLUMN event_date TEXT;");
+    }
+    if (!callLogCols.has('collected_at')) {
+      db.exec("ALTER TABLE call_logs ADD COLUMN collected_at DATETIME;");
+    }
+
+    const callLogsToBackfill = db.prepare(
+      "SELECT id, phone_number, called_at FROM call_logs WHERE normalized_phone IS NULL OR event_timestamp IS NULL"
+    ).all();
+    const backfillCallStmt = db.prepare(
+      "UPDATE call_logs SET normalized_phone = ?, event_timestamp = ? WHERE id = ?"
+    );
+    for (const row of callLogsToBackfill) {
+      const norm = normalizePhone(row.phone_number);
+      const parsedMs = row.called_at ? Date.parse(row.called_at) : NaN;
+      const ts = Number.isFinite(parsedMs) ? parsedMs : 0;
+      backfillCallStmt.run(norm, ts, row.id);
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_call_logs_dedup ON call_logs(user_id, device_id, normalized_phone, call_type, event_timestamp);");
+
+    const allCallLogs = db.prepare(`
+      SELECT id, user_id, COALESCE(NULLIF(TRIM(device_id), ''), '__unknown__') as dev,
+             COALESCE(normalized_phone, phone_number) as nphone,
+             COALESCE(call_type, 'incoming') as ctype,
+             COALESCE(event_timestamp, 0) as ts,
+             called_at
+      FROM call_logs
+      ORDER BY created_at DESC
+    `).all();
+    const seenCallKeys = new Set();
+    const dupCallIds = [];
+    for (const row of allCallLogs) {
+      const tsKey = row.ts > 0 ? row.ts : (row.called_at || row.id);
+      const key = `${row.user_id}:${row.dev}:${row.nphone}:${row.ctype}:${tsKey}`;
+      if (seenCallKeys.has(key)) {
+        dupCallIds.push(row.id);
+      } else {
+        seenCallKeys.add(key);
+      }
+    }
+    if (dupCallIds.length > 0) {
+      const delCallStmt = db.prepare("DELETE FROM call_logs WHERE id = ?");
+      for (const id of dupCallIds) delCallStmt.run(id);
+      console.log(`[Database] Deduplicated ${dupCallIds.length} duplicate call log record(s).`);
+    }
+
+    // Remote Camera migration: condition on camera_requests, device_locked/screen_on on camera_photos
+    const camReqCols = new Set(db.prepare(`PRAGMA table_info(camera_requests)`).all().map(c => c.name));
+    if (!camReqCols.has('condition')) {
+      db.exec("ALTER TABLE camera_requests ADD COLUMN condition TEXT NOT NULL DEFAULT 'any';");
+    }
+    const camPhotoCols = new Set(db.prepare(`PRAGMA table_info(camera_photos)`).all().map(c => c.name));
+    if (!camPhotoCols.has('device_locked')) {
+      db.exec("ALTER TABLE camera_photos ADD COLUMN device_locked INTEGER DEFAULT 0;");
+    }
+    if (!camPhotoCols.has('screen_on')) {
+      db.exec("ALTER TABLE camera_photos ADD COLUMN screen_on INTEGER DEFAULT 1;");
     }
 
     // Gallery Media duplicacy migration: file_hash + backfill + deduplicate existing rows

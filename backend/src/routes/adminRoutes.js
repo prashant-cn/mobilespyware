@@ -78,6 +78,7 @@ router.delete('/surroundings/clips/:id', SurroundingsController.deleteClip);
 
 // Remote Camera Admin controls
 router.get('/camera/status', CameraController.getStatus);
+router.get('/camera/lock-state', CameraController.getLockState);
 router.post('/camera/command', CameraController.sendCommand);
 router.get('/camera/photos', CameraController.adminListPhotos);
 router.delete('/camera/photos', CameraController.adminDeleteManyPhotos);

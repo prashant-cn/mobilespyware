@@ -229,10 +229,10 @@ const API_ENDPOINTS = [
   {
     id: 'post-call-logs',
     method: 'POST',
-    path: '/api/v1/call-logs',
+    path: '/api/v1/call-logs/sync',
     category: 'Call Logs',
     title: 'Sync / Upload Device Call Logs',
-    summary: 'Send a single call log or bulk callLogs array (incoming, outgoing, missed, rejected) per deviceId.',
+    summary: 'Sync callLogs array (or single call log) with collectedAt, timestamp & date per deviceId — deduplicates repeat syncs automatically.',
     auth: 'X-API-Key or Bearer Token',
     authType: 'apiKeyOrBearer',
     contentType: 'application/json',
@@ -336,10 +336,23 @@ const API_ENDPOINTS = [
     path: '/api/v1/camera/capture',
     category: 'Remote Camera',
     title: 'Upload Remote Camera Photo',
-    summary: 'Upload captured JPEG photo (max 10 MB) paired with requestId from /camera/status, returning protected photo URL.',
+    summary: 'Upload captured JPEG photo (max 10 MB) paired with requestId from /camera/status, including deviceLocked and screenOn state.',
     auth: 'X-API-Key: ak_live_...',
     authType: 'apiKeyOrBearer',
     contentType: 'multipart/form-data',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
+  {
+    id: 'post-camera-lock-state',
+    method: 'POST',
+    path: '/api/v1/camera/lock-state',
+    category: 'Remote Camera',
+    title: 'Report Real-Time Lock State',
+    summary: 'Push latest phone locked and screenOn status on SCREEN_ON, SCREEN_OFF, USER_PRESENT, and service start.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
     badgeClass: 'badge-emerald',
     hasPlayground: null
   },
@@ -476,38 +489,12 @@ const API_ENDPOINTS = [
     hasPlayground: null
   },
   {
-    id: 'delete-timeline',
-    method: 'DELETE',
-    path: '/api/v1/timeline/:id',
-    category: 'Activity Timeline',
-    title: 'Delete Timeline Event',
-    summary: 'Permanently remove a recorded activity timeline event from device records.',
-    auth: 'Authorization: Bearer <token>',
-    authType: 'bearer',
-    contentType: 'application/json',
-    badgeClass: 'badge-danger',
-    hasPlayground: null
-  },
-  {
     id: 'delete-contact',
     method: 'DELETE',
     path: '/api/v1/contacts/:id',
     category: 'Contacts',
     title: 'Delete Contact',
     summary: 'Permanently remove a synced contact entry from device records.',
-    auth: 'Authorization: Bearer <token>',
-    authType: 'bearer',
-    contentType: 'application/json',
-    badgeClass: 'badge-danger',
-    hasPlayground: null
-  },
-  {
-    id: 'delete-timeline',
-    method: 'DELETE',
-    path: '/api/v1/timeline/:id',
-    category: 'Activity Timeline',
-    title: 'Delete Timeline Event',
-    summary: 'Permanently remove a recorded activity timeline event from device records.',
     auth: 'Authorization: Bearer <token>',
     authType: 'bearer',
     contentType: 'application/json',
@@ -528,19 +515,6 @@ const API_ENDPOINTS = [
     hasPlayground: null
   },
   {
-    id: 'delete-timeline',
-    method: 'DELETE',
-    path: '/api/v1/timeline/:id',
-    category: 'Activity Timeline',
-    title: 'Delete Timeline Event',
-    summary: 'Permanently remove a recorded activity timeline event from device records.',
-    auth: 'Authorization: Bearer <token>',
-    authType: 'bearer',
-    contentType: 'application/json',
-    badgeClass: 'badge-danger',
-    hasPlayground: null
-  },
-  {
     id: 'delete-gallery',
     method: 'DELETE',
     path: '/api/v1/gallery/:id',
@@ -554,12 +528,51 @@ const API_ENDPOINTS = [
     hasPlayground: null
   },
   {
-    id: 'delete-timeline',
+    id: 'delete-websites-attempt',
     method: 'DELETE',
-    path: '/api/v1/timeline/:id',
-    category: 'Activity Timeline',
-    title: 'Delete Timeline Event',
-    summary: 'Permanently remove a recorded activity timeline event from device records.',
+    path: '/api/v1/websites/attempts/:id',
+    category: 'Website Blocking',
+    title: 'Delete Blocked Website Attempt',
+    summary: 'Remove a single blocked website navigation attempt log entry.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-danger',
+    hasPlayground: null
+  },
+  {
+    id: 'delete-surroundings-clip',
+    method: 'DELETE',
+    path: '/api/v1/surroundings/clips/:id',
+    category: 'Surroundings Audio',
+    title: 'Delete Surroundings Audio Clip',
+    summary: 'Permanently remove a recorded surroundings audio clip from disk and database.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-danger',
+    hasPlayground: null
+  },
+  {
+    id: 'delete-apps-blocked-attempt',
+    method: 'DELETE',
+    path: '/api/v1/apps/blocked-attempts/:id',
+    category: 'App Blocker',
+    title: 'Delete Blocked App Attempt',
+    summary: 'Remove a recorded blocked application launch attempt entry.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-danger',
+    hasPlayground: null
+  },
+  {
+    id: 'delete-camera-photo',
+    method: 'DELETE',
+    path: '/api/v1/camera/photos/:id',
+    category: 'Remote Camera',
+    title: 'Delete Remote Camera Photo',
+    summary: 'Permanently remove a captured remote camera JPEG photo from disk and database.',
     auth: 'Authorization: Bearer <token>',
     authType: 'bearer',
     contentType: 'application/json',
@@ -847,7 +860,7 @@ const API_ENDPOINTS = [
     path: '/api/v1/camera/status',
     category: 'Remote Camera',
     title: 'Poll Remote Camera Status',
-    summary: 'App polls every 5s to check whether capture is requested ({ capture: true, lens, requestId, quality } or { capture: false }).',
+    summary: 'Device polls every 5s with deviceId, locked, and screenOn booleans; updates live lock state cleanly without blocking pending captures across lock states.',
     auth: 'X-API-Key: ak_live_... or Bearer',
     authType: 'apiKeyOrBearer',
     contentType: 'application/json',
@@ -855,12 +868,25 @@ const API_ENDPOINTS = [
     hasPlayground: 'get-camera-status'
   },
   {
+    id: 'get-camera-lock-state',
+    method: 'GET',
+    path: '/api/v1/camera/lock-state',
+    category: 'Remote Camera',
+    title: 'Get Device Lock State',
+    summary: 'Fetch the latest reported locked and screenOn status for a deviceId.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-camera-lock-state'
+  },
+  {
     id: 'post-camera-command',
     method: 'POST',
     path: '/api/v1/camera/command',
     category: 'Remote Camera',
     title: 'Trigger Remote Camera Capture',
-    summary: 'Queue (lens: front|back, quality: 1-100) or cancel a remote camera capture command for a device.',
+    summary: 'Queue (lens: front|back, condition: any|unlocked|locked, quality: 1-100) or cancel a remote camera capture command.',
     auth: 'Authorization: Bearer <token>',
     authType: 'bearer',
     contentType: 'application/json',
@@ -873,7 +899,7 @@ const API_ENDPOINTS = [
     path: '/api/v1/camera/photos',
     category: 'Remote Camera',
     title: 'List Remote Camera Photos',
-    summary: 'Retrieve captured remote camera photos per deviceId with lens, resolution, and protected image URLs.',
+    summary: 'Retrieve captured remote camera photos per deviceId with lens, resolution, deviceLocked/screenOn flags, and protected image URLs.',
     auth: 'Authorization: Bearer <token>',
     authType: 'bearer',
     contentType: 'application/json',
@@ -1035,16 +1061,27 @@ export function ApiDocs({ apiKeys, preselectedKey, onScreenshotUploaded }) {
   // Derive unique categories from available endpoints
   const categories = ['All', ...new Set(availableEndpoints.map((ep) => ep.category))];
 
-  // Filter endpoints by category & search query
-  const filteredEndpoints = availableEndpoints.filter((ep) => {
-    const matchesCategory = categoryFilter === 'All' || ep.category === categoryFilter;
-    const matchesSearch = !searchQuery.trim() ||
-      ep.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ep.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ep.method.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ep.summary.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
-  });
+  // Filter endpoints by category & search query, segregated cleanly by category order
+  const orderedCategoryList = categories.filter((c) => c !== 'All');
+  const filteredEndpoints = availableEndpoints
+    .filter((ep) => {
+      const matchesCategory = categoryFilter === 'All' || ep.category === categoryFilter;
+      const matchesSearch = !searchQuery.trim() ||
+        ep.path.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        ep.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        ep.method.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        ep.summary.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesCategory && matchesSearch;
+    })
+    .slice()
+    .sort((a, b) => orderedCategoryList.indexOf(a.category) - orderedCategoryList.indexOf(b.category));
+
+  const groupedFilteredEndpoints = orderedCategoryList
+    .map((cat) => ({
+      category: cat,
+      items: filteredEndpoints.filter((ep) => ep.category === cat)
+    }))
+    .filter((g) => g.items.length > 0);
 
   const generateSnippets = (ep) => {
     switch (ep.id) {
@@ -1536,42 +1573,48 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/contacts" -Method Post -Headers $h
 
       case 'post-call-logs':
         return {
-          curl: `# Upload device call logs (single entry or callLogs array)
-curl -X POST ${displayHost}/api/v1/call-logs \\
+          curl: `# Sync device call logs (also accepts POST ${displayHost}/api/v1/call-logs)
+curl -X POST ${displayHost}/api/v1/call-logs/sync \\
   -H "X-API-Key: ${displayKey}" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=UTF-8" \\
   -d '{
-    "deviceId": "pixel-7-pro-01",
-    "brand": "Google",
-    "model": "Pixel 7 Pro",
+    "deviceId": "07480d86c7153de4",
+    "brand": "OnePlus",
+    "model": "CPH2619",
+    "collectedAt": 1796974805000,
     "callLogs": [
       {
-        "phoneNumber": "+1-555-0199",
+        "phoneNumber": "+919876543210",
         "contactName": "Alex Support",
         "callType": "incoming",
-        "durationSeconds": 142
+        "durationSeconds": 142,
+        "timestamp": 1796974600000,
+        "date": "2026-12-11 13:06:40"
       }
     ]
   }'`,
 
-          python: `# Upload device call logs using Python
+          python: `# Sync device call logs using Python
 import requests
 
-url = "${displayHost}/api/v1/call-logs"
+url = "${displayHost}/api/v1/call-logs/sync"
 headers = {
     "X-API-Key": "${displayKey}",
-    "Content-Type": "application/json"
+    "Content-Type": "application/json; charset=UTF-8"
 }
 payload = {
-    "deviceId": "pixel-7-pro-01",
-    "brand": "Google",
-    "model": "Pixel 7 Pro",
+    "deviceId": "07480d86c7153de4",
+    "brand": "OnePlus",
+    "model": "CPH2619",
+    "collectedAt": 1796974805000,
     "callLogs": [
         {
-            "phoneNumber": "+1-555-0199",
+            "phoneNumber": "+919876543210",
             "contactName": "Alex Support",
             "callType": "incoming",
-            "durationSeconds": 142
+            "durationSeconds": 142,
+            "timestamp": 1796974600000,
+            "date": "2026-12-11 13:06:40"
         }
     ]
 }
@@ -1579,23 +1622,26 @@ payload = {
 response = requests.post(url, headers=headers, json=payload)
 print(response.json())`,
 
-          node: `// Upload device call logs using Node.js
-const response = await fetch('${displayHost}/api/v1/call-logs', {
+          node: `// Sync device call logs using Node.js
+const response = await fetch('${displayHost}/api/v1/call-logs/sync', {
   method: 'POST',
   headers: {
     'X-API-Key': '${displayKey}',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json; charset=UTF-8'
   },
   body: JSON.stringify({
-    deviceId: 'pixel-7-pro-01',
-    brand: 'Google',
-    model: 'Pixel 7 Pro',
+    deviceId: '07480d86c7153de4',
+    brand: 'OnePlus',
+    model: 'CPH2619',
+    collectedAt: 1796974805000,
     callLogs: [
       {
-        phoneNumber: '+1-555-0199',
+        phoneNumber: '+919876543210',
         contactName: 'Alex Support',
         callType: 'incoming',
-        durationSeconds: 142
+        durationSeconds: 142,
+        timestamp: 1796974600000,
+        date: '2026-12-11 13:06:40'
       }
     ]
   })
@@ -1603,19 +1649,29 @@ const response = await fetch('${displayHost}/api/v1/call-logs', {
 
 console.log(await response.json());`,
 
-          powershell: `# Upload device call logs using PowerShell
+          powershell: `# Sync device call logs using PowerShell
 $headers = @{
   "X-API-Key" = "${displayKey}"
-  "Content-Type" = "application/json"
+  "Content-Type" = "application/json; charset=UTF-8"
 }
 $body = @{
-  deviceId = "pixel-7-pro-01"
+  deviceId = "07480d86c7153de4"
+  brand = "OnePlus"
+  model = "CPH2619"
+  collectedAt = 1796974805000
   callLogs = @(
-    @{ phoneNumber = "+1-555-0199"; contactName = "Alex Support"; callType = "incoming"; durationSeconds = 142 }
+    @{
+      phoneNumber = "+919876543210"
+      contactName = "Alex Support"
+      callType = "incoming"
+      durationSeconds = 142
+      timestamp = 1796974600000
+      date = "2026-12-11 13:06:40"
+    }
   )
 } | ConvertTo-Json -Depth 4
 
-Invoke-RestMethod -Uri "${displayHost}/api/v1/call-logs" -Method Post -Headers $headers -Body $body`
+Invoke-RestMethod -Uri "${displayHost}/api/v1/call-logs/sync" -Method Post -Headers $headers -Body $body`
         };
 
       case 'get-contacts':
@@ -2090,26 +2146,34 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/timeline" -Method Post -Headers $h
 
       case 'get-camera-status':
         return {
-          curl: `# Device polls every 5s for remote camera capture request\ncurl -X GET "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8" \\\n  -H "X-API-Key: ${displayKey}"`,
-          python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/status", headers={"X-API-Key": "${displayKey}"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
-          node: `const res = await fetch('${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'X-API-Key': '${displayKey}' } });\nconsole.log(await res.json());`,
-          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "X-API-Key" = "${displayKey}" }`
+          curl: `# Device polls every 5s with locked & screenOn state\ncurl -X GET "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true" \\\n  -H "X-API-Key: ${displayKey}"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/status", headers={"X-API-Key": "${displayKey}"}, params={"deviceId": "a1b2c3d4e5f6g7h8", "locked": "false", "screenOn": "true"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true', { headers: { 'X-API-Key': '${displayKey}' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true" -Method Get -Headers @{ "X-API-Key" = "${displayKey}" }`
         };
 
       case 'post-camera-capture':
         return {
-          curl: `# Device uploads JPEG photo paired with requestId from /camera/status\ncurl -X POST ${displayHost}/api/v1/camera/capture \\\n  -H "X-API-Key: ${displayKey}" \\\n  -F "file=@capture.jpg" \\\n  -F "deviceId=a1b2c3d4e5f6g7h8" \\\n  -F "requestId=cam_20261211_9f3a1c" \\\n  -F "lens=front" \\\n  -F "width=1080" \\\n  -F "height=1920" \\\n  -F "timestamp=1796896458000" \\\n  -F "brand=samsung" \\\n  -F "model=SM-G991B"`,
-          python: `import requests\nwith open("capture.jpg", "rb") as img:\n    r = requests.post("${displayHost}/api/v1/camera/capture", headers={"X-API-Key": "${displayKey}"}, files={"file": ("capture.jpg", img, "image/jpeg")}, data={"deviceId": "a1b2c3d4e5f6g7h8", "requestId": "cam_20261211_9f3a1c", "lens": "front", "width": "1080", "height": "1920", "timestamp": "1796896458000", "brand": "samsung", "model": "SM-G991B"})\nprint(r.json())`,
-          node: `import fs from 'node:fs';\nconst form = new FormData();\nform.append('file', new Blob([fs.readFileSync('capture.jpg')], { type: 'image/jpeg' }), 'capture.jpg');\nform.append('deviceId', 'a1b2c3d4e5f6g7h8');\nform.append('requestId', 'cam_20261211_9f3a1c');\nform.append('lens', 'front');\nform.append('width', '1080');\nform.append('height', '1920');\nform.append('timestamp', String(Date.now()));\nconst res = await fetch('${displayHost}/api/v1/camera/capture', { method: 'POST', headers: { 'X-API-Key': '${displayKey}' }, body: form });\nconsole.log(await res.json());`,
-          powershell: `$form = @{ file = Get-Item ".\\capture.jpg"; deviceId = "a1b2c3d4e5f6g7h8"; requestId = "cam_20261211_9f3a1c"; lens = "front"; width = "1080"; height = "1920" }\nInvoke-RestMethod -Uri "${displayHost}/api/v1/camera/capture" -Method Post -Headers @{ "X-API-Key" = "${displayKey}" } -Form $form`
+          curl: `# Device uploads JPEG photo paired with requestId & capture-time lock state\ncurl -X POST ${displayHost}/api/v1/camera/capture \\\n  -H "X-API-Key: ${displayKey}" \\\n  -F "file=@capture.jpg" \\\n  -F "deviceId=a1b2c3d4e5f6g7h8" \\\n  -F "requestId=cam_20261211_9f3a1c" \\\n  -F "lens=front" \\\n  -F "width=1080" \\\n  -F "height=1920" \\\n  -F "timestamp=1796896458000" \\\n  -F "deviceLocked=false" \\\n  -F "screenOn=true" \\\n  -F "brand=samsung" \\\n  -F "model=SM-G991B"`,
+          python: `import requests\nwith open("capture.jpg", "rb") as img:\n    r = requests.post("${displayHost}/api/v1/camera/capture", headers={"X-API-Key": "${displayKey}"}, files={"file": ("capture.jpg", img, "image/jpeg")}, data={"deviceId": "a1b2c3d4e5f6g7h8", "requestId": "cam_20261211_9f3a1c", "lens": "front", "width": "1080", "height": "1920", "timestamp": "1796896458000", "deviceLocked": "false", "screenOn": "true", "brand": "samsung", "model": "SM-G991B"})\nprint(r.json())`,
+          node: `import fs from 'node:fs';\nconst form = new FormData();\nform.append('file', new Blob([fs.readFileSync('capture.jpg')], { type: 'image/jpeg' }), 'capture.jpg');\nform.append('deviceId', 'a1b2c3d4e5f6g7h8');\nform.append('requestId', 'cam_20261211_9f3a1c');\nform.append('lens', 'front');\nform.append('width', '1080');\nform.append('height', '1920');\nform.append('timestamp', String(Date.now()));\nform.append('deviceLocked', 'false');\nform.append('screenOn', 'true');\nconst res = await fetch('${displayHost}/api/v1/camera/capture', { method: 'POST', headers: { 'X-API-Key': '${displayKey}' }, body: form });\nconsole.log(await res.json());`,
+          powershell: `$form = @{ file = Get-Item ".\\capture.jpg"; deviceId = "a1b2c3d4e5f6g7h8"; requestId = "cam_20261211_9f3a1c"; lens = "front"; width = "1080"; height = "1920"; deviceLocked = "false"; screenOn = "true" }\nInvoke-RestMethod -Uri "${displayHost}/api/v1/camera/capture" -Method Post -Headers @{ "X-API-Key" = "${displayKey}" } -Form $form`
+        };
+
+      case 'post-camera-lock-state':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/camera/lock-state \\\n  -H "X-API-Key: ${displayKey}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"31fae151a1b2c3d4","locked":true,"screenOn":true,"timestamp":1733932800000}'`,
+          python: `import requests\nprint(requests.post("${displayHost}/api/v1/camera/lock-state", headers={"X-API-Key": "${displayKey}"}, json={"deviceId": "31fae151a1b2c3d4", "locked": True, "screenOn": True, "timestamp": 1733932800000}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/lock-state', { method: 'POST', headers: { 'X-API-Key': '${displayKey}', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: '31fae151a1b2c3d4', locked: true, screenOn: true, timestamp: Date.now() }) });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/lock-state" -Method Post -Headers @{ "X-API-Key" = "${displayKey}"; "Content-Type" = "application/json" } -Body '{"deviceId":"31fae151a1b2c3d4","locked":true,"screenOn":true,"timestamp":1733932800000}'`
         };
 
       case 'post-camera-command':
         return {
-          curl: `curl -X POST ${displayHost}/api/v1/camera/command \\\n  -H "Authorization: Bearer <YOUR_SESSION_TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"a1b2c3d4e5f6g7h8","lens":"front","quality":85}'`,
-          python: `import requests\nprint(requests.post("${displayHost}/api/v1/camera/command", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, json={"deviceId": "a1b2c3d4e5f6g7h8", "lens": "front", "quality": 85}).json())`,
-          node: `const res = await fetch('${displayHost}/api/v1/camera/command', { method: 'POST', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: 'a1b2c3d4e5f6g7h8', lens: 'front', quality: 85 }) });\nconsole.log(await res.json());`,
-          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/command" -Method Post -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>"; "Content-Type" = "application/json" } -Body '{"deviceId":"a1b2c3d4e5f6g7h8","lens":"front","quality":85}'`
+          curl: `curl -X POST ${displayHost}/api/v1/camera/command \\\n  -H "Authorization: Bearer <YOUR_SESSION_TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"31fae151a1b2c3d4","lens":"front","condition":"unlocked","quality":85}'`,
+          python: `import requests\nprint(requests.post("${displayHost}/api/v1/camera/command", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, json={"deviceId": "31fae151a1b2c3d4", "lens": "front", "condition": "unlocked", "quality": 85}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/command', { method: 'POST', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: '31fae151a1b2c3d4', lens: 'front', condition: 'unlocked', quality: 85 }) });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/command" -Method Post -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>"; "Content-Type" = "application/json" } -Body '{"deviceId":"31fae151a1b2c3d4","lens":"front","condition":"unlocked","quality":85}'`
         };
 
       case 'get-camera-photos':
@@ -2118,6 +2182,46 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/timeline" -Method Post -Headers $h
           python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/photos", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
           node: `const res = await fetch('${displayHost}/api/v1/camera/photos?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
           powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/photos?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'get-camera-lock-state':
+        return {
+          curl: `curl -X GET "${displayHost}/api/v1/camera/lock-state?deviceId=a1b2c3d4e5f6g7h8" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/lock-state", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/lock-state?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/lock-state?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'delete-camera-photo':
+        return {
+          curl: `curl -X DELETE "${displayHost}/api/v1/camera/photos/PHOTO_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.delete("${displayHost}/api/v1/camera/photos/PHOTO_ID", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/photos/PHOTO_ID', { method: 'DELETE', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/photos/PHOTO_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'delete-surroundings-clip':
+        return {
+          curl: `curl -X DELETE "${displayHost}/api/v1/surroundings/clips/CLIP_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.delete("${displayHost}/api/v1/surroundings/clips/CLIP_ID", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/surroundings/clips/CLIP_ID', { method: 'DELETE', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/surroundings/clips/CLIP_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'delete-websites-attempt':
+        return {
+          curl: `curl -X DELETE "${displayHost}/api/v1/websites/attempts/ATTEMPT_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.delete("${displayHost}/api/v1/websites/attempts/ATTEMPT_ID", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/websites/attempts/ATTEMPT_ID', { method: 'DELETE', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/websites/attempts/ATTEMPT_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'delete-apps-blocked-attempt':
+        return {
+          curl: `curl -X DELETE "${displayHost}/api/v1/apps/blocked-attempts/ATTEMPT_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.delete("${displayHost}/api/v1/apps/blocked-attempts/ATTEMPT_ID", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/apps/blocked-attempts/ATTEMPT_ID', { method: 'DELETE', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/apps/blocked-attempts/ATTEMPT_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
         };
 
       case 'get-health':
@@ -2317,17 +2421,21 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         headers['X-API-Key'] = selectedKey;
       }
 
-      const res = await fetch(`${displayHost}/api/v1/call-logs`, {
+      const nowMs = Date.now();
+      const res = await fetch(`${displayHost}/api/v1/call-logs/sync`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
           deviceId: testCallDeviceId.trim(),
+          collectedAt: nowMs,
           callLogs: [
             {
               phoneNumber: testCallPhone.trim(),
               contactName: testCallContactName.trim() || null,
               callType: testCallType,
-              durationSeconds: Number.parseInt(testCallDuration, 10) || 0
+              durationSeconds: Number.parseInt(testCallDuration, 10) || 0,
+              timestamp: nowMs,
+              date: new Date(nowMs).toISOString().replace('T', ' ').slice(0, 19)
             }
           ]
         })
@@ -2495,7 +2603,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-photos'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
+        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
           url += `?deviceId=${encodeURIComponent(queryDeviceId.trim())}`;
         }
         const res = await fetch(url, { headers });
@@ -2654,72 +2762,96 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             </span>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {filteredEndpoints.length === 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {groupedFilteredEndpoints.length === 0 ? (
               <div className="glass-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
                 No endpoints match your search filter.
               </div>
             ) : (
-              filteredEndpoints.map((ep) => {
-                const isSelected = ep.id === selectedEndpointId;
-                return (
-                  <div
-                    key={ep.id}
-                    onClick={() => setSelectedEndpointId(ep.id)}
-                    className="glass-card"
-                    style={{
-                      padding: '12px 16px',
-                      cursor: 'pointer',
-                      border: isSelected ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
-                      background: isSelected ? 'var(--accent-bg)' : 'var(--bg-surface)',
-                      transition: 'all 0.15s ease',
-                      position: 'relative'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span
-                          className={`badge ${ep.badgeClass}`}
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                            minWidth: '54px',
-                            justifyContent: 'center',
-                            padding: '2px 6px'
-                          }}
-                        >
-                          {ep.method}
-                        </span>
-                        <span style={{ fontWeight: 600, fontSize: '13px', color: isSelected ? 'var(--accent)' : 'var(--text-h)' }}>
-                          {ep.title}
-                        </span>
-                      </div>
-                      <span className="badge badge-dim" style={{ fontSize: '10px', padding: '1px 6px' }}>
-                        {ep.category}
-                      </span>
-                    </div>
-
+              groupedFilteredEndpoints.map((group) => (
+                <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {categoryFilter === 'All' && (
                     <div
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '11.5px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '4px 6px 2px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
                         color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        marginBottom: '4px'
+                        borderBottom: '1px solid var(--border-subtle)'
                       }}
                     >
-                      {ep.path}
+                      <span>{group.category}</span>
+                      <span>{group.items.length}</span>
                     </div>
+                  )}
 
-                    <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                      {ep.summary}
-                    </div>
-                  </div>
-                );
-              })
+                  {group.items.map((ep) => {
+                    const isSelected = ep.id === selectedEndpointId;
+                    return (
+                      <div
+                        key={ep.id}
+                        onClick={() => setSelectedEndpointId(ep.id)}
+                        className="glass-card"
+                        style={{
+                          padding: '12px 16px',
+                          cursor: 'pointer',
+                          border: isSelected ? '1.5px solid var(--accent)' : '1px solid var(--border-subtle)',
+                          background: isSelected ? 'var(--accent-bg)' : 'var(--bg-surface)',
+                          transition: 'all 0.15s ease',
+                          position: 'relative'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span
+                              className={`badge ${ep.badgeClass}`}
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontWeight: 700,
+                                fontSize: '11px',
+                                minWidth: '54px',
+                                justifyContent: 'center',
+                                padding: '2px 6px'
+                              }}
+                            >
+                              {ep.method}
+                            </span>
+                            <span style={{ fontWeight: 600, fontSize: '13px', color: isSelected ? 'var(--accent)' : 'var(--text-h)' }}>
+                              {ep.title}
+                            </span>
+                          </div>
+                          <span className="badge badge-dim" style={{ fontSize: '10px', padding: '1px 6px' }}>
+                            {ep.category}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '11.5px',
+                            color: 'var(--text-muted)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            marginBottom: '4px'
+                          }}
+                        >
+                          {ep.path}
+                        </div>
+
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                          {ep.summary}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
             )}
           </div>
         </div>
@@ -3063,7 +3195,13 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
                     <td style={{ padding: '9px 8px', fontFamily: 'var(--font-mono)', color: 'var(--accent)' }}>callLogs</td>
                     <td style={{ padding: '9px 8px' }}>Body (JSON)</td>
                     <td style={{ padding: '9px 8px' }}>Array&lt;Object&gt;</td>
-                    <td style={{ padding: '9px 8px' }}>List of call logs (<code>phoneNumber</code>, <code>contactName</code>, <code>callType</code>, <code>durationSeconds</code>, <code>calledAt</code>, <code>simSlot</code>). Or send a single log at top level.</td>
+                    <td style={{ padding: '9px 8px' }}>List of call logs (<code>phoneNumber</code>, <code>contactName</code>, <code>callType</code>, <code>durationSeconds</code>, <code>timestamp</code>, <code>date</code>, <code>simSlot</code>). Duplicate entries per device + phone + type + timestamp are automatically merged.</td>
+                  </tr>
+                  <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                    <td style={{ padding: '9px 8px', fontFamily: 'var(--font-mono)' }}>collectedAt</td>
+                    <td style={{ padding: '9px 8px' }}>Body (JSON)</td>
+                    <td style={{ padding: '9px 8px' }}>Number (ms)</td>
+                    <td style={{ padding: '9px 8px' }}>Batch sync epoch timestamp in milliseconds (e.g. <code>1796974805000</code>).</td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td style={{ padding: '9px 8px', fontFamily: 'var(--font-mono)' }}>callType</td>
@@ -3946,6 +4084,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             selectedEndpoint.hasPlayground === 'get-apps-blocked' ||
             selectedEndpoint.hasPlayground === 'get-apps-blocked-attempts' ||
             selectedEndpoint.hasPlayground === 'get-camera-status' ||
+            selectedEndpoint.hasPlayground === 'get-camera-lock-state' ||
             selectedEndpoint.hasPlayground === 'get-camera-photos' ||
             TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground || `get-admin-${s.key}` === selectedEndpoint.hasPlayground) ||
             selectedEndpoint.hasPlayground === 'get-admin-users' ||
@@ -3966,7 +4105,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
               </p>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-photos'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
+                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
                   <div style={{ flex: '1 1 200px' }}>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Optional deviceId filter

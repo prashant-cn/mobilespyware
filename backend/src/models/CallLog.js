@@ -11,8 +11,11 @@ const CALL_TYPE_ALIASES = {
   '6': 'blocked',
   in: 'incoming',
   received: 'incoming',
+  answered_externally: 'incoming',
+  unknown: 'incoming',
   out: 'outgoing',
-  dialed: 'outgoing'
+  dialed: 'outgoing',
+  missed_type: 'missed'
 };
 
 function normalizeCallType(rawType) {
@@ -23,6 +26,49 @@ function normalizeCallType(rawType) {
   if (VALID_CALL_TYPES.has(key)) return key;
   if (CALL_TYPE_ALIASES[key]) return CALL_TYPE_ALIASES[key];
   throw new Error(`Invalid callType "${rawType}". Allowed values: incoming, outgoing, missed, rejected, blocked, voicemail.`);
+}
+
+function normalizePhone(val) {
+  if (!val) return '';
+  return String(val).trim().replace(/[\s\-().]/g, '').toLowerCase();
+}
+
+function parseEpochMsAndIso(rawVal, fallbackMs = Date.now()) {
+  if (rawVal === undefined || rawVal === null || String(rawVal).trim() === '') {
+    return {
+      timestampMs: fallbackMs,
+      iso: new Date(fallbackMs).toISOString()
+    };
+  }
+
+  const trimmed = String(rawVal).trim();
+  const numeric = Number(rawVal);
+  if (Number.isFinite(numeric) && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+    const ms = Math.trunc(numeric < 1e12 && numeric > 0 ? numeric * 1000 : numeric);
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) {
+      return { timestampMs: ms, iso: d.toISOString() };
+    }
+  }
+
+  const isoCandidate = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(trimmed)
+    ? trimmed.replace(' ', 'T')
+    : trimmed;
+  const parsedDate = new Date(isoCandidate);
+  if (Number.isNaN(parsedDate.getTime())) {
+    throw new Error(`Invalid timestamp/date value: "${rawVal}"`);
+  }
+  return {
+    timestampMs: parsedDate.getTime(),
+    iso: parsedDate.toISOString()
+  };
+}
+
+function parseCollectedAtIso(rawCollectedAt) {
+  if (rawCollectedAt === undefined || rawCollectedAt === null || String(rawCollectedAt).trim() === '') {
+    return null;
+  }
+  return parseEpochMsAndIso(rawCollectedAt).iso;
 }
 
 function buildCallLogWhere({ userId = null, deviceId = null, callType = null, search = null, includeUserSearch = false } = {}) {
@@ -58,9 +104,10 @@ function buildCallLogWhere({ userId = null, deviceId = null, callType = null, se
       'l.phone_number LIKE ?',
       'l.contact_name LIKE ?',
       'l.call_type LIKE ?',
-      'l.device_id LIKE ?'
+      'l.device_id LIKE ?',
+      'l.event_date LIKE ?'
     ];
-    params.push(term, term, term, term);
+    params.push(term, term, term, term, term);
     if (includeUserSearch) {
       fields.push('u.name LIKE ?', 'u.email LIKE ?');
       params.push(term, term);
@@ -75,7 +122,34 @@ function buildCallLogWhere({ userId = null, deviceId = null, callType = null, se
 }
 
 class CallLog {
-  static create({
+  static findDuplicate({ userId, deviceId = null, normalizedPhone, callType, eventTimestamp }) {
+    if (!userId || !normalizedPhone || !eventTimestamp) return null;
+    const cleanDevice = deviceId && String(deviceId).trim() ? String(deviceId).trim() : null;
+
+    if (cleanDevice && cleanDevice !== '__unknown__') {
+      return db.prepare(`
+        SELECT * FROM call_logs
+        WHERE user_id = ?
+          AND device_id = ?
+          AND normalized_phone = ?
+          AND call_type = ?
+          AND event_timestamp = ?
+        LIMIT 1
+      `).get(userId, cleanDevice, normalizedPhone, callType, eventTimestamp) || null;
+    }
+
+    return db.prepare(`
+      SELECT * FROM call_logs
+      WHERE user_id = ?
+        AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')
+        AND normalized_phone = ?
+        AND call_type = ?
+        AND event_timestamp = ?
+      LIMIT 1
+    `).get(userId, normalizedPhone, callType, eventTimestamp) || null;
+  }
+
+  static ingestOne({
     userId,
     apiKeyId = null,
     deviceId = null,
@@ -86,6 +160,9 @@ class CallLog {
     callType = 'incoming',
     durationSeconds = 0,
     calledAt = null,
+    timestamp = null,
+    date = null,
+    collectedAt = null,
     simSlot = null
   }) {
     if (!userId) {
@@ -96,61 +173,120 @@ class CallLog {
       throw new Error('phoneNumber is required for a call log');
     }
 
+    const normPhone = normalizePhone(cleanPhone);
     const normalizedType = normalizeCallType(callType);
     const parsedDuration = Math.max(0, Number.parseInt(durationSeconds, 10) || 0);
-    const now = new Date().toISOString();
+    const cleanDeviceId = deviceId && String(deviceId).trim() ? String(deviceId).trim() : null;
+    const cleanBrand = brand && String(brand).trim() ? String(brand).trim() : null;
+    const cleanModel = model && String(model).trim() ? String(model).trim() : null;
+    const cleanContact = contactName !== undefined && contactName !== null && String(contactName).trim()
+      ? String(contactName).trim()
+      : null;
+    const cleanEventDate = date !== undefined && date !== null && String(date).trim()
+      ? String(date).trim()
+      : null;
+    const cleanSim = simSlot !== undefined && simSlot !== null && String(simSlot).trim()
+      ? String(simSlot).trim()
+      : null;
+    const collectedAtIso = parseCollectedAtIso(collectedAt);
 
-    let finalCalledAt = now;
-    if (calledAt !== undefined && calledAt !== null && String(calledAt).trim() !== '') {
-      const numericTs = Number(calledAt);
-      const parsedDate = Number.isFinite(numericTs) && String(calledAt).trim() === String(numericTs)
-        ? new Date(numericTs)
-        : new Date(calledAt);
-      if (Number.isNaN(parsedDate.getTime())) {
-        throw new Error(`Invalid calledAt timestamp: "${calledAt}"`);
+    const rawTimeInput = timestamp ?? calledAt ?? date;
+    const now = new Date().toISOString();
+    const { timestampMs, iso: finalCalledAt } = parseEpochMsAndIso(rawTimeInput, Date.now());
+
+    // Only deduplicate against existing rows when an explicit caller timestamp/calledAt/date was supplied
+    const hasExplicitTimestamp = rawTimeInput !== undefined && rawTimeInput !== null && String(rawTimeInput).trim() !== '';
+    if (hasExplicitTimestamp) {
+      const existing = this.findDuplicate({
+        userId,
+        deviceId: cleanDeviceId,
+        normalizedPhone: normPhone,
+        callType: normalizedType,
+        eventTimestamp: timestampMs
+      });
+
+      if (existing) {
+        const mergedDuration = Math.max(existing.duration_seconds || 0, parsedDuration);
+        db.prepare(`
+          UPDATE call_logs
+          SET contact_name = COALESCE(?, contact_name),
+              duration_seconds = ?,
+              event_date = COALESCE(?, event_date),
+              collected_at = COALESCE(?, collected_at),
+              brand = COALESCE(?, brand),
+              model = COALESCE(?, model),
+              sim_slot = COALESCE(?, sim_slot)
+          WHERE id = ?
+        `).run(
+          cleanContact,
+          mergedDuration,
+          cleanEventDate,
+          collectedAtIso,
+          cleanBrand,
+          cleanModel,
+          cleanSim,
+          existing.id
+        );
+        return { log: this.findById(existing.id), duplicate: true };
       }
-      finalCalledAt = parsedDate.toISOString();
     }
 
     const id = crypto.randomUUID();
     db.prepare(`
       INSERT INTO call_logs (
         id, user_id, api_key_id, device_id, brand, model,
-        phone_number, contact_name, call_type, duration_seconds, called_at, sim_slot, created_at
+        phone_number, normalized_phone, contact_name, call_type, duration_seconds,
+        called_at, event_timestamp, event_date, collected_at, sim_slot, created_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       userId,
       apiKeyId,
-      deviceId && String(deviceId).trim() ? String(deviceId).trim() : null,
-      brand && String(brand).trim() ? String(brand).trim() : null,
-      model && String(model).trim() ? String(model).trim() : null,
+      cleanDeviceId,
+      cleanBrand,
+      cleanModel,
       cleanPhone,
-      contactName && String(contactName).trim() ? String(contactName).trim() : null,
+      normPhone,
+      cleanContact,
       normalizedType,
       parsedDuration,
       finalCalledAt,
-      simSlot !== undefined && simSlot !== null && String(simSlot).trim() ? String(simSlot).trim() : null,
+      timestampMs,
+      cleanEventDate,
+      collectedAtIso,
+      cleanSim,
       now
     );
 
-    return this.findById(id);
+    return { log: this.findById(id), duplicate: false };
   }
 
-  static createBatch({ userId, apiKeyId = null, deviceId = null, brand = null, model = null, items = [] }) {
+  static create(params) {
+    return this.ingestOne(params).log;
+  }
+
+  static ingestBatch({ userId, apiKeyId = null, deviceId = null, brand = null, model = null, collectedAt = null, items = [] }) {
     if (!userId) {
       throw new Error('User ID is required');
     }
-    if (!Array.isArray(items) || items.length === 0) {
-      throw new Error('At least one call log entry is required');
+    if (!Array.isArray(items)) {
+      throw new Error('callLogs must be an array of call log objects');
     }
 
-    const createdIds = [];
+    const collectedAtIso = parseCollectedAtIso(collectedAt);
+    if (items.length === 0) {
+      return { logs: [], createdCount: 0, duplicateCount: 0, collectedAt: collectedAtIso };
+    }
+
+    const results = [];
+    let createdCount = 0;
+    let duplicateCount = 0;
+
     db.exec('BEGIN');
     try {
       for (const item of items) {
-        const log = this.create({
+        const res = this.ingestOne({
           userId,
           apiKeyId,
           deviceId: item.deviceId || item.DeviceId || item.device_id || deviceId,
@@ -160,10 +296,15 @@ class CallLog {
           contactName: item.contactName ?? item.contact_name ?? item.name ?? item.callerName,
           callType: item.callType ?? item.call_type ?? item.type ?? 'incoming',
           durationSeconds: item.durationSeconds ?? item.duration_seconds ?? item.duration ?? 0,
-          calledAt: item.calledAt ?? item.called_at ?? item.timestamp ?? item.date,
+          timestamp: item.timestamp ?? item.eventTimestamp ?? item.event_timestamp ?? null,
+          calledAt: item.calledAt ?? item.called_at ?? null,
+          date: item.date ?? item.eventDate ?? item.event_date ?? null,
+          collectedAt: item.collectedAt ?? item.collected_at ?? collectedAtIso,
           simSlot: item.simSlot ?? item.sim_slot
         });
-        createdIds.push(log.id);
+        results.push(res.log);
+        if (res.duplicate) duplicateCount += 1;
+        else createdCount += 1;
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -171,7 +312,11 @@ class CallLog {
       throw err;
     }
 
-    return createdIds.map((id) => this.findById(id));
+    return { logs: results, createdCount, duplicateCount, collectedAt: collectedAtIso };
+  }
+
+  static createBatch(params) {
+    return this.ingestBatch(params).logs;
   }
 
   static findById(id) {

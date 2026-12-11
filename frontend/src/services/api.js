@@ -697,11 +697,18 @@ export const api = {
     return request(`${prefix}?${params.toString()}`);
   },
 
-  triggerCameraCommand: ({ deviceId, userId = '', lens = 'back', quality = 85, cancel = false, isAdmin = false } = {}) => {
+  getCameraLockState: ({ deviceId, userId = '', isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ deviceId });
+    if (userId) params.append('userId', userId);
+    const prefix = isAdmin ? '/admin/camera/lock-state' : '/camera/lock-state';
+    return request(`${prefix}?${params.toString()}`);
+  },
+
+  triggerCameraCommand: ({ deviceId, userId = '', lens = 'back', condition = 'any', quality = 85, cancel = false, isAdmin = false } = {}) => {
     const endpoint = isAdmin ? '/admin/camera/command' : '/camera/command';
     return request(endpoint, {
       method: 'POST',
-      body: JSON.stringify({ deviceId, lens, quality, cancel, ...(userId ? { userId } : {}) })
+      body: JSON.stringify({ deviceId, lens, condition, quality, cancel, ...(userId ? { userId } : {}) })
     });
   },
 

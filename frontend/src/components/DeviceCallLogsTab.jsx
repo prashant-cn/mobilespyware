@@ -220,8 +220,9 @@ export function DeviceCallLogsTab({
   -H "Content-Type: application/json" \\
   -d '{
     "deviceId": "${deviceId}",
+    "collectedAt": ${Date.now()},
     "callLogs": [
-      { "phoneNumber": "+1-555-0142", "contactName": "Jane Doe", "callType": "incoming", "durationSeconds": 135 }
+      { "phoneNumber": "+919876543210", "contactName": "Alex Support", "callType": "incoming", "durationSeconds": 142, "timestamp": ${Date.now()} }
     ]
   }'`}
             </code>
@@ -297,7 +298,7 @@ export function DeviceCallLogsTab({
 
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <Clock size={13} />
-                    <span>{new Date(log.calledAt || log.createdAt).toLocaleString()}</span>
+                    <span>{log.date || new Date(log.timestamp || log.calledAt || log.createdAt).toLocaleString()}</span>
                   </span>
 
                   {log.simSlot && (

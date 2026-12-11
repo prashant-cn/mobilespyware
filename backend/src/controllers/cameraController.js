@@ -31,6 +31,8 @@ function formatPhoto(row, baseUrl = '') {
     lens: row.lens || 'back',
     width: row.width || 0,
     height: row.height || 0,
+    deviceLocked: Boolean(row.device_locked),
+    screenOn: row.screen_on === undefined || row.screen_on === null ? true : Boolean(row.screen_on),
     filename: row.filename,
     originalName: row.original_name || row.filename,
     mimeType: row.mime_type || 'image/jpeg',
@@ -44,7 +46,8 @@ function formatPhoto(row, baseUrl = '') {
 }
 
 class CameraController {
-  // 1. GET /api/v1/camera/status?deviceId=<deviceId> (X-API-Key or Bearer)
+  // 1. GET /api/v1/camera/status?deviceId=<deviceId>&locked=<bool>&screenOn=<bool>
+  // Device calls every 5s with X-API-Key + locked + screenOn; dashboard may call with Bearer without locked/screenOn to read state.
   static getStatus(req, res) {
     try {
       const deviceId = (req.query.deviceId || req.query.device_id || '').trim();
@@ -57,23 +60,157 @@ class CameraController {
 
       const isAdmin = req.user.role === 'admin' || req.user.role === 'super_admin';
       const targetUserId = isAdmin && req.query.userId ? String(req.query.userId).trim() : req.user.id;
+      const hasLockQueryParams = req.query.locked !== undefined || req.query.screenOn !== undefined;
+
+      // Enforce locked & screenOn for device API-key polls or whenever partially provided
+      if (req.apiKey || hasLockQueryParams) {
+        if (req.query.locked === undefined || req.query.screenOn === undefined) {
+          return res.status(400).json({
+            success: false,
+            error: 'Query parameters "locked" and "screenOn" (boolean) are required for device status polls.'
+          });
+        }
+
+        let locked;
+        let screenOn;
+        try {
+          locked = Camera.parseBoolFlag(req.query.locked);
+          screenOn = Camera.parseBoolFlag(req.query.screenOn);
+        } catch (parseErr) {
+          return res.status(400).json({
+            success: false,
+            error: parseErr.message
+          });
+        }
+
+        // Persist latest lock/screen state reported during poll
+        Camera.upsertLockState({
+          userId: targetUserId,
+          deviceId,
+          locked,
+          screenOn,
+          timestamp: Date.now()
+        });
+
+        const pending = Camera.getPendingRequest(targetUserId, deviceId);
+        if (!pending) {
+          return res.status(200).json({ capture: false });
+        }
+
+        const allowed = Camera.shouldAllowCapture({
+          condition: pending.condition || 'any',
+          locked,
+          screenOn
+        });
+
+        if (!allowed) {
+          return res.status(200).json({ capture: false });
+        }
+
+        return res.status(200).json({
+          capture: true,
+          lens: pending.lens || 'back',
+          requestId: pending.request_id,
+          quality: pending.quality || 85
+        });
+      }
+
+      // Dashboard status check (Bearer auth, no locked/screenOn params)
       const pending = Camera.getPendingRequest(targetUserId, deviceId);
+      const lockState = Camera.getLockState(targetUserId, deviceId);
 
       if (!pending) {
-        return res.status(200).json({ capture: false });
+        return res.status(200).json({
+          success: true,
+          capture: false,
+          lockState
+        });
       }
 
       return res.status(200).json({
+        success: true,
         capture: true,
         lens: pending.lens || 'back',
+        condition: pending.condition || 'any',
         requestId: pending.request_id,
-        quality: pending.quality || 85
+        quality: pending.quality || 85,
+        lockState
       });
     } catch (err) {
       console.error('[CameraController.getStatus] Error:', err);
       return res.status(500).json({
         success: false,
         error: 'Failed to retrieve camera status: ' + err.message
+      });
+    }
+  }
+
+  // 3. POST /api/v1/camera/lock-state (X-API-Key or Bearer)
+  static reportLockState(req, res) {
+    try {
+      const deviceId = (req.body.deviceId || req.body.device_id || req.query.deviceId || '').trim();
+      if (!deviceId) {
+        return res.status(400).json({
+          ok: false,
+          success: false,
+          error: '"deviceId" is required.'
+        });
+      }
+
+      const rawLocked = req.body.locked;
+      const rawScreenOn = req.body.screenOn ?? req.body.screen_on;
+      if (rawLocked === undefined || rawLocked === null || rawScreenOn === undefined || rawScreenOn === null) {
+        return res.status(400).json({
+          ok: false,
+          success: false,
+          error: 'Boolean fields "locked" and "screenOn" are required.'
+        });
+      }
+
+      const lockState = Camera.upsertLockState({
+        userId: req.user.id,
+        deviceId,
+        locked: rawLocked,
+        screenOn: rawScreenOn,
+        timestamp: req.body.timestamp ?? Date.now()
+      });
+
+      return res.status(200).json({
+        ok: true,
+        success: true,
+        lockState
+      });
+    } catch (err) {
+      console.error('[CameraController.reportLockState] Error:', err);
+      return res.status(400).json({
+        ok: false,
+        success: false,
+        error: err.message || 'Failed to save device lock state.'
+      });
+    }
+  }
+
+  // Dashboard / Admin: GET /api/v1/camera/lock-state?deviceId=<deviceId>
+  static getLockState(req, res) {
+    try {
+      const deviceId = (req.query.deviceId || req.query.device_id || '').trim();
+      if (!deviceId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Query parameter "deviceId" is required.'
+        });
+      }
+      const isAdmin = req.user.role === 'admin' || req.user.role === 'super_admin';
+      const targetUserId = isAdmin && req.query.userId ? String(req.query.userId).trim() : req.user.id;
+      const lockState = Camera.getLockState(targetUserId, deviceId);
+      return res.status(200).json({
+        success: true,
+        lockState
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to retrieve device lock state: ' + err.message
       });
     }
   }
@@ -85,6 +222,7 @@ class CameraController {
       const deviceId = (req.body.deviceId || req.query.deviceId || '').trim();
       if (!deviceId) {
         return res.status(400).json({
+          ok: false,
           success: false,
           error: '"deviceId" is required.'
         });
@@ -92,12 +230,15 @@ class CameraController {
 
       const isAdmin = req.user.role === 'admin' || req.user.role === 'super_admin';
       const targetUserId = isAdmin && req.body.userId ? String(req.body.userId).trim() : req.user.id;
+      const lockState = Camera.getLockState(targetUserId, deviceId);
 
       if (req.body.cancel === true || req.body.capture === false) {
         Camera.cancelCapture({ userId: targetUserId, deviceId });
         return res.status(200).json({
+          ok: true,
           success: true,
-          capture: false
+          capture: false,
+          lockState
         });
       }
 
@@ -105,19 +246,24 @@ class CameraController {
         userId: targetUserId,
         deviceId,
         lens: req.body.lens ?? 'back',
+        condition: req.body.condition ?? 'any',
         quality: req.body.quality ?? 85
       });
 
       return res.status(200).json({
+        ok: true,
         success: true,
         capture: true,
         lens: reqRecord.lens,
+        condition: reqRecord.condition,
         quality: reqRecord.quality,
-        requestId: reqRecord.request_id
+        requestId: reqRecord.request_id,
+        lockState
       });
     } catch (err) {
       console.error('[CameraController.sendCommand] Error:', err);
       return res.status(400).json({
+        ok: false,
         success: false,
         error: err.message || 'Failed to update camera command.'
       });
@@ -199,6 +345,19 @@ class CameraController {
         resolvedLens = rawLens;
       }
 
+      let deviceLocked = false;
+      let screenOn = true;
+      try {
+        deviceLocked = Camera.parseBoolFlag(req.body.deviceLocked ?? req.body.locked, false);
+        screenOn = Camera.parseBoolFlag(req.body.screenOn ?? req.body.screen_on, true);
+      } catch (boolErr) {
+        return res.status(400).json({
+          ok: false,
+          success: false,
+          error: boolErr.message
+        });
+      }
+
       const reqParts = requestId.split('_');
       const suffix = reqParts.length >= 3 ? reqParts.slice(2).join('_') : crypto.randomBytes(3).toString('hex');
       const photoId = `photo_${suffix}`;
@@ -220,12 +379,14 @@ class CameraController {
         brand: req.body.brand || null,
         model: req.body.model || null,
         lens: resolvedLens,
+        width: req.body.width ?? 0,
+        height: req.body.height ?? 0,
+        deviceLocked,
+        screenOn,
         filename,
         originalName: req.file.originalname || filename,
         mimeType: 'image/jpeg',
         sizeBytes: req.file.size || req.file.buffer.length,
-        width: req.body.width ?? 0,
-        height: req.body.height ?? 0,
         timestamp: req.body.timestamp ?? Date.now()
       });
 
