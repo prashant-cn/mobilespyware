@@ -33,7 +33,9 @@ import {
   ClockCounterClockwise,
   Broadcast,
   ShieldWarning,
-  Microphone
+  Microphone,
+  CaretDown,
+  CaretUp
 } from '@phosphor-icons/react';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -44,6 +46,7 @@ import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab'
 import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
+import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -64,6 +67,24 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 30, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [actionNotice, setActionNotice] = useState(null);
+  const [showStatsStrip, setShowStatsStrip] = useState(() => {
+    try {
+      return localStorage.getItem('shotvault_admin_stats_open') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleStatsStrip = () => {
+    setShowStatsStrip((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('shotvault_admin_stats_open', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // User details modal for API keys
   const [selectedUserForKeys, setSelectedUserForKeys] = useState(null);
@@ -123,6 +144,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceSurroundingsClips, setDeviceSurroundingsClips] = useState([]);
   const [deviceSurroundingsLoading, setDeviceSurroundingsLoading] = useState(false);
   const [deviceSurroundingsTotal, setDeviceSurroundingsTotal] = useState(null);
+
+  const [deviceBlockedAppAttempts, setDeviceBlockedAppAttempts] = useState([]);
+  const [deviceBlockedAppAttemptsLoading, setDeviceBlockedAppAttemptsLoading] = useState(false);
+  const [deviceBlockedAppAttemptsTotal, setDeviceBlockedAppAttemptsTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -772,7 +797,74 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     } catch (err) {
       await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
     }
-  }; async (resourceKey, item) => {
+  };
+
+  const fetchAdminDeviceBlockedAppAttempts = useCallback(async (device) => {
+    if (!device) return;
+    setDeviceBlockedAppAttemptsLoading(true);
+    try {
+      const res = await api.getBlockedAppAttempts({
+        deviceId: device.deviceId,
+        userId: device.userId,
+        limit: 200
+      });
+      if (res.success) {
+        const list = res.attempts || res.data || [];
+        setDeviceBlockedAppAttempts(list);
+        setDeviceBlockedAppAttemptsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin blocked app attempts:', err);
+    } finally {
+      setDeviceBlockedAppAttemptsLoading(false);
+    }
+  }, []);
+
+  const handleAdminDeleteBlockedAppAttempt = async (attempt) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Blocked App Attempt',
+      message: `Are you sure you want to purge blocked app log for "${attempt.appName || attempt.packageName}" as Super Admin?`,
+      confirmText: 'Purge Attempt',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteBlockedAppAttempt(attempt.id, true);
+      if (res.success) {
+        setDeviceBlockedAppAttempts((prev) => prev.filter((x) => x.id !== attempt.id));
+        setDeviceBlockedAppAttemptsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllBlockedAppAttempts = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Blocked App Attempts',
+      message: `Are you sure you want to permanently delete ALL blocked app attempt logs for "${device.displayName}"?`,
+      confirmText: 'Delete All Attempts',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllBlockedAppAttempts({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} blocked app attempt log(s).`);
+        await fetchAdminDeviceBlockedAppAttempts(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteTelemetryItem = async (resourceKey, item) => {
     const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
     const ok = await confirm({
       title: `Permanently Delete ${cfg?.label || 'Item'}`,
@@ -1090,7 +1182,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'surroundings', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
@@ -1119,6 +1211,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         fetchAdminDeviceTimeline(foundDevice);
         fetchAllAdminDeviceTelemetry(foundDevice);
         fetchAdminDeviceBlockedAttempts(foundDevice);
+        fetchAdminDeviceBlockedAppAttempts(foundDevice);
         fetchAdminDeviceSurroundings(foundDevice);
       } else {
         setSelectedDevice(null);
@@ -1143,6 +1236,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setDeviceBlockedAttemptsTotal(null);
         setDeviceSurroundingsClips([]);
         setDeviceSurroundingsTotal(null);
+        setDeviceBlockedAppAttempts([]);
+        setDeviceBlockedAppAttemptsTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -1168,6 +1263,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setDeviceBlockedAttemptsTotal(null);
       setDeviceSurroundingsClips([]);
       setDeviceSurroundingsTotal(null);
+      setDeviceBlockedAppAttempts([]);
+      setDeviceBlockedAppAttemptsTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -1224,9 +1321,11 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
 
   // Determine which subview to show based on activeTab
   const currentView = activeTab || 'admin-users';
+  const isOverviewPage = currentView === 'admin-overview';
+  const statsExpanded = isOverviewPage || showStatsStrip;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {/* Top Banner Notice */}
       {actionNotice && (
         <div style={{
@@ -1245,75 +1344,130 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         </div>
       )}
 
-      {/* KPI Bento Strip (always visible on admin-overview and top of tabs) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-        {/* Total Users */}
-        <div className="stats-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Platform Users</span>
-            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(37, 99, 235, 0.1)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <UsersThree size={18} weight="bold" />
+      {/* Collapsible KPI Stats Bar (collapsed by default outside Platform Metrics so workspace gets full viewport) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {!isOverviewPage && (
+          <div
+            data-testid="admin-stats-collapsed-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
+              padding: '6px 12px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--text-secondary)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                <ChartLineUp size={15} weight="bold" color="var(--accent)" />
+                <span>Platform Stats</span>
+              </span>
+              {!statsExpanded && stats && (
+                <>
+                  <span style={{ color: 'var(--border-medium)' }}>•</span>
+                  <span><strong>{stats.totalUsers}</strong> users</span>
+                  <span><strong>{stats.totalScreenshots}</strong> screenshots</span>
+                  <span><strong>{stats.totalBytesFormatted}</strong> storage</span>
+                  <span><strong>{stats.autoCount}</strong> auto / <strong>{stats.manualCount}</strong> manual</span>
+                </>
+              )}
             </div>
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-            {stats ? stats.totalUsers : '...'}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Managed tenants
-          </div>
-        </div>
 
-        {/* Global Screenshots */}
-        <div className="stats-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Total Screenshots</span>
-            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Images size={18} weight="bold" />
-            </div>
+            <button
+              type="button"
+              data-testid="toggle-admin-stats-btn"
+              onClick={toggleStatsStrip}
+              className="btn btn-secondary btn-sm"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '3px 10px',
+                fontSize: '11.5px',
+                height: '26px'
+              }}
+            >
+              {statsExpanded ? <CaretUp size={13} weight="bold" /> : <CaretDown size={13} weight="bold" />}
+              <span>{statsExpanded ? 'Collapse Stats' : 'Expand Stats'}</span>
+            </button>
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-            {stats ? stats.totalScreenshots : '...'}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            {stats ? `${stats.todayCount} uploaded today` : 'Loading...'}
-          </div>
-        </div>
+        )}
 
-        {/* Global Storage */}
-        <div className="stats-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Storage Consumed</span>
-            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(234, 88, 12, 0.1)', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <HardDrives size={18} weight="bold" />
+        {statsExpanded && (
+          <div data-testid="admin-stats-cards-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+            {/* Total Users */}
+            <div className="stats-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Platform Users</span>
+                <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(37, 99, 235, 0.1)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <UsersThree size={18} weight="bold" />
+                </div>
+              </div>
+              <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+                {stats ? stats.totalUsers : '...'}
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Managed tenants
+              </div>
             </div>
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-            {stats ? stats.totalBytesFormatted : '...'}
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Persistent storage volume
-          </div>
-        </div>
 
-        {/* Ingestion Split */}
-        <div className="stats-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Ingestion Types</span>
-            <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(147, 51, 234, 0.1)', color: '#9333ea', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Sparkle size={18} weight="bold" />
+            {/* Global Screenshots */}
+            <div className="stats-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Total Screenshots</span>
+                <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Images size={18} weight="bold" />
+                </div>
+              </div>
+              <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+                {stats ? stats.totalScreenshots : '...'}
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {stats ? `${stats.todayCount} uploaded today` : 'Loading...'}
+              </div>
+            </div>
+
+            {/* Global Storage */}
+            <div className="stats-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Storage Consumed</span>
+                <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(234, 88, 12, 0.1)', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <HardDrives size={18} weight="bold" />
+                </div>
+              </div>
+              <div style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+                {stats ? stats.totalBytesFormatted : '...'}
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Persistent storage volume
+              </div>
+            </div>
+
+            {/* Ingestion Split */}
+            <div className="stats-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Ingestion Types</span>
+                <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-sm)', background: 'rgba(147, 51, 234, 0.1)', color: '#9333ea', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Sparkle size={18} weight="bold" />
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                <span style={{ fontSize: '24px', fontWeight: 800, color: '#10b981' }}>{stats ? stats.autoCount : 0}</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Auto</span>
+                <span style={{ color: 'var(--border-subtle)', margin: '0 4px' }}>/</span>
+                <span style={{ fontSize: '24px', fontWeight: 800, color: '#2563eb' }}>{stats ? stats.manualCount : 0}</span>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Manual</span>
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {stats ? `${stats.activeKeys} active API keys` : 'Ingestion pipeline'}
+              </div>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-            <span style={{ fontSize: '24px', fontWeight: 800, color: '#10b981' }}>{stats ? stats.autoCount : 0}</span>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Auto</span>
-            <span style={{ color: 'var(--border-subtle)', margin: '0 4px' }}>/</span>
-            <span style={{ fontSize: '24px', fontWeight: 800, color: '#2563eb' }}>{stats ? stats.manualCount : 0}</span>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Manual</span>
-          </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            {stats ? `${stats.activeKeys} active API keys` : 'Ingestion pipeline'}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
@@ -1641,6 +1795,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                   >
                     <ShieldWarning size={15} weight="bold" />
                     <span>Web Blocker ({deviceBlockedAttemptsTotal !== null ? deviceBlockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? deviceBlockedAttempts.length)})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=app-blocker');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'app-blocker' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Prohibit size={15} weight="bold" />
+                    <span>App Blocker ({deviceBlockedAppAttemptsTotal !== null ? deviceBlockedAppAttemptsTotal : (selectedDevice?.blockedAppAttemptsCount ?? deviceBlockedAppAttempts.length)})</span>
                   </button>
 
                   <button
@@ -2102,6 +2268,19 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     onRefreshAttempts={() => fetchAdminDeviceBlockedAttempts(selectedDevice)}
                     onDeleteAttempt={handleAdminDeleteBlockedAttempt}
                     onDeleteAllAttempts={() => handleAdminDeleteAllBlockedAttempts(selectedDevice)}
+                  />
+                ) : deviceSubTab === 'app-blocker' ? (
+                  <DeviceBlockedAppsTab
+                    deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                    installedApps={adminTelemetryData.apps || []}
+                    attempts={deviceBlockedAppAttempts}
+                    attemptsLoading={deviceBlockedAppAttemptsLoading}
+                    onRefreshAttempts={() => fetchAdminDeviceBlockedAppAttempts(selectedDevice)}
+                    onDeleteAttempt={handleAdminDeleteBlockedAppAttempt}
+                    onDeleteAllAttempts={() => handleAdminDeleteAllBlockedAppAttempts(selectedDevice)}
                   />
                 ) : deviceSubTab === 'surroundings' ? (
                   <DeviceSurroundingsTab

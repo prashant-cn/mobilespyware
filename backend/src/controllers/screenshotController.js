@@ -260,6 +260,7 @@ class ScreenshotController {
         browserCount: d.browserCount || 0,
         blockedAttemptsCount: d.blockedAttemptsCount || 0,
         surroundingsCount: d.surroundingsCount || 0,
+        blockedAppAttemptsCount: d.blockedAppAttemptsCount || 0,
         totalBytes: d.totalBytes,
         totalFormatted: formatBytes(d.totalBytes),
         lastActivity: d.lastActivity,

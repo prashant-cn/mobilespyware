@@ -9,6 +9,7 @@ const TimelineController = require('../controllers/timelineController');
 const StreamController = require('../controllers/streamController');
 const WebsitesController = require('../controllers/websitesController');
 const SurroundingsController = require('../controllers/surroundingsController');
+const AppsBlockController = require('../controllers/appsBlockController');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
 // Super Admin Endpoints
@@ -38,6 +39,14 @@ router.delete('/gallery/:id', GalleryController.delete);
 router.get('/timeline', TimelineController.adminList);
 router.delete('/timeline', TimelineController.adminDeleteMany);
 router.delete('/timeline/:id', TimelineController.delete);
+
+// Blocked Applications Admin controls (must precede parameterized /apps/:id)
+router.get('/apps/blocked', AppsBlockController.getBlockedApps);
+router.put('/apps/blocked', AppsBlockController.updateBlockedApps);
+router.post('/apps/blocked', AppsBlockController.updateBlockedApps);
+router.get('/apps/blocked-attempts', AppsBlockController.adminListAttempts);
+router.delete('/apps/blocked-attempts', AppsBlockController.adminDeleteManyAttempts);
+router.delete('/apps/blocked-attempts/:id', AppsBlockController.deleteAttempt);
 
 for (const key of ['sms', 'location', 'emails', 'keywords', 'wifi', 'apps', 'browser']) {
   const tc = createTelemetryController(key);

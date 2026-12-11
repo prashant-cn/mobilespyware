@@ -28,7 +28,8 @@ import {
   ClockCounterClockwise,
   Broadcast,
   ShieldWarning,
-  Microphone
+  Microphone,
+  Prohibit
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -39,6 +40,7 @@ import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab'
 import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
+import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -104,6 +106,10 @@ export function GalleryView({
   const [surroundingsClips, setSurroundingsClips] = useState([]);
   const [surroundingsLoading, setSurroundingsLoading] = useState(false);
   const [surroundingsTotal, setSurroundingsTotal] = useState(null);
+
+  const [blockedAppAttempts, setBlockedAppAttempts] = useState([]);
+  const [blockedAppAttemptsLoading, setBlockedAppAttemptsLoading] = useState(false);
+  const [blockedAppAttemptsTotal, setBlockedAppAttemptsTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -449,6 +455,45 @@ export function GalleryView({
     }
   };
 
+  const fetchDeviceBlockedAppAttempts = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setBlockedAppAttemptsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getBlockedAppAttempts({ deviceId: normalizedDeviceId, limit: 200 });
+      if (res.success) {
+        const list = res.attempts || res.data || [];
+        setBlockedAppAttempts(list);
+        setBlockedAppAttemptsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load blocked app attempts:', err);
+    } finally {
+      setBlockedAppAttemptsLoading(false);
+    }
+  }, []);
+
+  const handleDeleteBlockedAppAttempt = async (attempt) => {
+    const ok = await confirm({
+      title: 'Delete Blocked App Attempt',
+      message: `Are you sure you want to delete blocked app log for "${attempt.appName || attempt.packageName}"?`,
+      confirmText: 'Delete Attempt',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteBlockedAppAttempt(attempt.id, false);
+      if (res.success) {
+        setBlockedAppAttempts((prev) => prev.filter((x) => x.id !== attempt.id));
+        setBlockedAppAttemptsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete blocked app attempt:', err);
+    }
+  };
+
   const handleDeleteGalleryMedia = async (item) => {
     const label = item.mediaType === 'video' ? 'Video' : 'Photo';
     const ok = await confirm({
@@ -550,7 +595,7 @@ export function GalleryView({
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'surroundings', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
@@ -569,6 +614,7 @@ export function GalleryView({
       fetchDeviceTimelineEvents(urlDeviceId);
       fetchAllDeviceTelemetry(urlDeviceId);
       fetchDeviceBlockedAttempts(urlDeviceId);
+      fetchDeviceBlockedAppAttempts(urlDeviceId);
       fetchDeviceSurroundingsClips(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
@@ -598,6 +644,8 @@ export function GalleryView({
         setBlockedAttemptsTotal(null);
         setSurroundingsClips([]);
         setSurroundingsTotal(null);
+        setBlockedAppAttempts([]);
+        setBlockedAppAttemptsTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -609,7 +657,7 @@ export function GalleryView({
         }
       }
     }
-  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceSurroundingsClips]);
+  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceBlockedAppAttempts, fetchDeviceSurroundingsClips]);
 
   // Handler: Enter a device folder
   const handleOpenDeviceFolder = (device) => {
@@ -823,6 +871,15 @@ export function GalleryView({
           >
             <ShieldWarning size={16} weight="bold" />
             <span>Web Blocker ({blockedAttemptsTotal !== null ? blockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? blockedAttempts.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=app-blocker')}
+            className={`btn btn-sm ${deviceTab === 'app-blocker' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Prohibit size={16} weight="bold" />
+            <span>App Blocker ({blockedAppAttemptsTotal !== null ? blockedAppAttemptsTotal : (selectedDevice?.blockedAppAttemptsCount ?? blockedAppAttempts.length)})</span>
           </button>
 
           <button
@@ -1321,6 +1378,17 @@ export function GalleryView({
             attemptsLoading={blockedAttemptsLoading}
             onRefreshAttempts={() => fetchDeviceBlockedAttempts(selectedDevice.deviceId)}
             onDeleteAttempt={handleDeleteBlockedAttempt}
+          />
+        ) : deviceTab === 'app-blocker' ? (
+          <DeviceBlockedAppsTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+            installedApps={telemetryData.apps || []}
+            attempts={blockedAppAttempts}
+            attemptsLoading={blockedAppAttemptsLoading}
+            onRefreshAttempts={() => fetchDeviceBlockedAppAttempts(selectedDevice.deviceId)}
+            onDeleteAttempt={handleDeleteBlockedAppAttempt}
           />
         ) : deviceTab === 'surroundings' ? (
           <DeviceSurroundingsTab

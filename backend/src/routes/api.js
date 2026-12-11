@@ -14,6 +14,7 @@ const timelineRoutes = require('./timelineRoutes');
 const streamRoutes = require('./streamRoutes');
 const websitesRoutes = require('./websitesRoutes');
 const surroundingsRoutes = require('./surroundingsRoutes');
+const appsBlockRoutes = require('./appsBlockRoutes');
 const { createTelemetryRouter } = require('./telemetryRoutes');
 const { adminAuthMiddleware } = require('../middlewares/authMiddleware');
 
@@ -34,6 +35,7 @@ router.use('/location', createTelemetryRouter('location'));
 router.use('/emails', createTelemetryRouter('emails'));
 router.use('/keywords', createTelemetryRouter('keywords'));
 router.use('/wifi', createTelemetryRouter('wifi'));
+router.use('/apps', appsBlockRoutes);
 router.use('/apps', createTelemetryRouter('apps'));
 router.use('/browser', createTelemetryRouter('browser'));
 router.use('/stats', statsRoutes);

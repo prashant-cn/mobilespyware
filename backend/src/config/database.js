@@ -383,6 +383,32 @@ function initSchema() {
       FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS blocked_app_rules (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      blocked_apps_json TEXT NOT NULL DEFAULT '[]',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS blocked_app_attempts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      package_name TEXT NOT NULL,
+      app_name TEXT,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -424,6 +450,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_blocked_attempts_user_device ON blocked_website_attempts(user_id, device_id, event_timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_surroundings_req_lookup ON surroundings_requests(user_id, device_id, status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_surroundings_clips_user_device ON surroundings_clips(user_id, device_id, created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_apps_user_device ON blocked_app_rules(user_id, device_id);
+    CREATE INDEX IF NOT EXISTS idx_blocked_app_attempts_user_device ON blocked_app_attempts(user_id, device_id, event_timestamp DESC);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist

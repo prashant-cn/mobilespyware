@@ -642,6 +642,51 @@ export const api = {
     return request(`/admin/surroundings/clips${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
     });
+  },
+
+  // Blocked Applications APIs
+  getBlockedApps: ({ deviceId, userId = '', isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ deviceId });
+    if (userId) params.append('userId', userId);
+    const prefix = isAdmin ? '/admin/apps/blocked' : '/apps/blocked';
+    return request(`${prefix}?${params.toString()}`);
+  },
+
+  updateBlockedApps: ({ deviceId, userId = '', blockedApps = [], isAdmin = false } = {}) => {
+    const endpoint = isAdmin ? '/admin/apps/blocked' : '/apps/blocked';
+    return request(endpoint, {
+      method: 'PUT',
+      body: JSON.stringify({
+        deviceId,
+        ...(userId ? { userId } : {}),
+        blockedApps
+      })
+    });
+  },
+
+  getBlockedAppAttempts: ({ deviceId = '', userId = '', search = '', page = 1, limit = 200, isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ page, limit });
+    if (deviceId) params.append('deviceId', deviceId);
+    if (userId) params.append('userId', userId);
+    if (search) params.append('search', search);
+    const endpoint = isAdmin ? '/admin/apps/blocked-attempts' : '/apps/blocked-attempts';
+    return request(`${endpoint}?${params.toString()}`);
+  },
+
+  deleteBlockedAppAttempt: (id, isAdmin = false) =>
+    request(isAdmin ? `/admin/apps/blocked-attempts/${id}` : `/apps/blocked-attempts/${id}`, {
+      method: 'DELETE'
+    }),
+
+  adminDeleteAllBlockedAppAttempts: ({ userId = '', deviceId = '', search = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (userId) params.append('userId', userId);
+    if (deviceId) params.append('deviceId', deviceId);
+    if (search) params.append('search', search);
+    const qs = params.toString();
+    return request(`/admin/apps/blocked-attempts${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE'
+    });
   }
 };
 
