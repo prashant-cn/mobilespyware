@@ -13,6 +13,7 @@ const galleryRoutes = require('./galleryRoutes');
 const timelineRoutes = require('./timelineRoutes');
 const streamRoutes = require('./streamRoutes');
 const websitesRoutes = require('./websitesRoutes');
+const surroundingsRoutes = require('./surroundingsRoutes');
 const { createTelemetryRouter } = require('./telemetryRoutes');
 const { adminAuthMiddleware } = require('../middlewares/authMiddleware');
 
@@ -27,6 +28,7 @@ router.use('/gallery', galleryRoutes);
 router.use('/timeline', timelineRoutes);
 router.use('/stream', streamRoutes);
 router.use('/websites', websitesRoutes);
+router.use('/surroundings', surroundingsRoutes);
 router.use('/sms', createTelemetryRouter('sms'));
 router.use('/location', createTelemetryRouter('location'));
 router.use('/emails', createTelemetryRouter('emails'));

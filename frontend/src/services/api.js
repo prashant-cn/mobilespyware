@@ -601,6 +601,47 @@ export const api = {
     return request(`/admin/websites/attempts${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
     });
+  },
+
+  // Surroundings Audio Recording APIs
+  getSurroundingsStatus: ({ deviceId, userId = '', isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ deviceId });
+    if (userId) params.append('userId', userId);
+    const prefix = isAdmin ? '/admin/surroundings/status' : '/surroundings/status';
+    return request(`${prefix}?${params.toString()}`);
+  },
+
+  triggerSurroundingsCommand: ({ deviceId, durationSec = 15, cancel = false, userId = '', isAdmin = false } = {}) => {
+    const endpoint = isAdmin ? '/admin/surroundings/command' : '/surroundings/command';
+    return request(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, durationSec, cancel, ...(userId ? { userId } : {}) })
+    });
+  },
+
+  getSurroundingsClips: ({ deviceId = '', userId = '', search = '', page = 1, limit = 100, isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ page, limit });
+    if (deviceId) params.append('deviceId', deviceId);
+    if (userId) params.append('userId', userId);
+    if (search) params.append('search', search);
+    const endpoint = isAdmin ? '/admin/surroundings/clips' : '/surroundings/clips';
+    return request(`${endpoint}?${params.toString()}`);
+  },
+
+  deleteSurroundingsClip: (id, isAdmin = false) =>
+    request(isAdmin ? `/admin/surroundings/clips/${id}` : `/surroundings/clips/${id}`, {
+      method: 'DELETE'
+    }),
+
+  adminDeleteAllSurroundingsClips: ({ userId = '', deviceId = '', search = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (userId) params.append('userId', userId);
+    if (deviceId) params.append('deviceId', deviceId);
+    if (search) params.append('search', search);
+    const qs = params.toString();
+    return request(`/admin/surroundings/clips${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE'
+    });
   }
 };
 
@@ -615,7 +656,7 @@ export function getMediaUrl(url) {
     ? (localStorage.getItem('shotvault_token') || localStorage.getItem('token'))
     : null;
 
-  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/raw') || resolved.includes('/download'))) {
+  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/api/v1/surroundings/') || resolved.includes('/raw') || resolved.includes('/download') || resolved.includes('/audio'))) {
     if (!resolved.includes('token=')) {
       const separator = resolved.includes('?') ? '&' : '?';
       resolved = `${resolved}${separator}token=${encodeURIComponent(token)}`;

@@ -27,7 +27,8 @@ import {
   FilmStrip,
   ClockCounterClockwise,
   Broadcast,
-  ShieldWarning
+  ShieldWarning,
+  Microphone
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -37,6 +38,7 @@ import { DeviceTimelineTab } from './DeviceTimelineTab';
 import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab';
 import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
+import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -98,6 +100,10 @@ export function GalleryView({
   const [blockedAttempts, setBlockedAttempts] = useState([]);
   const [blockedAttemptsLoading, setBlockedAttemptsLoading] = useState(false);
   const [blockedAttemptsTotal, setBlockedAttemptsTotal] = useState(null);
+
+  const [surroundingsClips, setSurroundingsClips] = useState([]);
+  const [surroundingsLoading, setSurroundingsLoading] = useState(false);
+  const [surroundingsTotal, setSurroundingsTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -404,6 +410,45 @@ export function GalleryView({
     }
   };
 
+  const fetchDeviceSurroundingsClips = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setSurroundingsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getSurroundingsClips({ deviceId: normalizedDeviceId, limit: 200 });
+      if (res.success) {
+        const list = res.clips || res.data || [];
+        setSurroundingsClips(list);
+        setSurroundingsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load surroundings clips:', err);
+    } finally {
+      setSurroundingsLoading(false);
+    }
+  }, []);
+
+  const handleDeleteSurroundingsClip = async (clip) => {
+    const ok = await confirm({
+      title: 'Delete Audio Clip',
+      message: `Are you sure you want to delete surroundings clip "${clip.clipId}"?`,
+      confirmText: 'Delete Clip',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteSurroundingsClip(clip.id, false);
+      if (res.success) {
+        setSurroundingsClips((prev) => prev.filter((x) => x.id !== clip.id));
+        setSurroundingsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete surroundings clip:', err);
+    }
+  };
+
   const handleDeleteGalleryMedia = async (item) => {
     const label = item.mediaType === 'video' ? 'Video' : 'Photo';
     const ok = await confirm({
@@ -505,7 +550,7 @@ export function GalleryView({
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'surroundings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
@@ -524,6 +569,7 @@ export function GalleryView({
       fetchDeviceTimelineEvents(urlDeviceId);
       fetchAllDeviceTelemetry(urlDeviceId);
       fetchDeviceBlockedAttempts(urlDeviceId);
+      fetchDeviceSurroundingsClips(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
           ...filters,
@@ -550,6 +596,8 @@ export function GalleryView({
         setTelemetryTotals({});
         setBlockedAttempts([]);
         setBlockedAttemptsTotal(null);
+        setSurroundingsClips([]);
+        setSurroundingsTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -561,7 +609,7 @@ export function GalleryView({
         }
       }
     }
-  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts]);
+  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceSurroundingsClips]);
 
   // Handler: Enter a device folder
   const handleOpenDeviceFolder = (device) => {
@@ -775,6 +823,15 @@ export function GalleryView({
           >
             <ShieldWarning size={16} weight="bold" />
             <span>Web Blocker ({blockedAttemptsTotal !== null ? blockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? blockedAttempts.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=surroundings')}
+            className={`btn btn-sm ${deviceTab === 'surroundings' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Microphone size={16} weight="bold" />
+            <span>Surroundings ({surroundingsTotal !== null ? surroundingsTotal : (selectedDevice?.surroundingsCount ?? surroundingsClips.length)})</span>
           </button>
         </div>
 
@@ -1264,6 +1321,16 @@ export function GalleryView({
             attemptsLoading={blockedAttemptsLoading}
             onRefreshAttempts={() => fetchDeviceBlockedAttempts(selectedDevice.deviceId)}
             onDeleteAttempt={handleDeleteBlockedAttempt}
+          />
+        ) : deviceTab === 'surroundings' ? (
+          <DeviceSurroundingsTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+            clips={surroundingsClips}
+            clipsLoading={surroundingsLoading}
+            onRefreshClips={() => fetchDeviceSurroundingsClips(selectedDevice.deviceId)}
+            onDeleteClip={handleDeleteSurroundingsClip}
           />
         ) : (
           <DeviceTelemetryTab

@@ -304,6 +304,19 @@ const API_ENDPOINTS = [
     badgeClass: 'badge-emerald',
     hasPlayground: null
   },
+  {
+    id: 'post-surroundings-upload',
+    method: 'POST',
+    path: '/api/v1/surroundings/upload',
+    category: 'Surroundings Audio',
+    title: 'Upload Surroundings Audio Clip',
+    summary: 'Upload recorded .m4a audio clip (max 5 MB) paired with requestId from /surroundings/status, returning playable clip URL.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'multipart/form-data',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
 
   // 2. Query & Management Endpoints (Available ONLY to Super Admin)
   {
@@ -723,6 +736,45 @@ const API_ENDPOINTS = [
     contentType: 'application/json',
     badgeClass: 'badge-cyan',
     hasPlayground: 'get-websites-attempts'
+  },
+  {
+    id: 'get-surroundings-status',
+    method: 'GET',
+    path: '/api/v1/surroundings/status',
+    category: 'Surroundings Audio',
+    title: 'Poll Surroundings Recording Status',
+    summary: 'Device polls every 5s with X-API-Key & deviceId to check { recording: true, durationSec, requestId } or { recording: false }.',
+    auth: 'X-API-Key or Bearer Token',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-surroundings-status'
+  },
+  {
+    id: 'post-surroundings-command',
+    method: 'POST',
+    path: '/api/v1/surroundings/command',
+    category: 'Surroundings Audio',
+    title: 'Trigger Surroundings Recording Command',
+    summary: 'Queue (durationSec: 10|15|30|60) or cancel a surroundings recording request for a device.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
+  {
+    id: 'get-surroundings-clips',
+    method: 'GET',
+    path: '/api/v1/surroundings/clips',
+    category: 'Surroundings Audio',
+    title: 'List Surroundings Audio Clips',
+    summary: 'Retrieve recorded surroundings audio clips per deviceId with playable audio URLs.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-surroundings-clips'
   }
 ];
 
@@ -1868,6 +1920,38 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/timeline" -Method Post -Headers $h
           powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/websites/attempts?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
         };
 
+      case 'get-surroundings-status':
+        return {
+          curl: `# Device polls every 5s for surroundings recording request\ncurl -X GET "${displayHost}/api/v1/surroundings/status?deviceId=a1b2c3d4e5f6g7h8" \\\n  -H "X-API-Key: ${displayKey}"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/surroundings/status", headers={"X-API-Key": "${displayKey}"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/surroundings/status?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'X-API-Key': '${displayKey}' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/surroundings/status?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "X-API-Key" = "${displayKey}" }`
+        };
+
+      case 'post-surroundings-upload':
+        return {
+          curl: `# Device uploads .m4a clip paired with requestId from /status\ncurl -X POST ${displayHost}/api/v1/surroundings/upload \\\n  -H "X-API-Key: ${displayKey}" \\\n  -F "file=@clip.m4a" \\\n  -F "deviceId=a1b2c3d4e5f6g7h8" \\\n  -F "requestId=srv_20261211_9f3a1c" \\\n  -F "durationMs=15000" \\\n  -F "sampleRate=44100" \\\n  -F "timestamp=1796896458000" \\\n  -F "brand=samsung" \\\n  -F "model=SM-G991B"`,
+          python: `import requests\nwith open("clip.m4a", "rb") as audio:\n    r = requests.post("${displayHost}/api/v1/surroundings/upload", headers={"X-API-Key": "${displayKey}"}, files={"file": audio}, data={"deviceId": "a1b2c3d4e5f6g7h8", "requestId": "srv_20261211_9f3a1c", "durationMs": "15000", "sampleRate": "44100", "timestamp": "1796896458000", "brand": "samsung", "model": "SM-G991B"})\nprint(r.json())`,
+          node: `import fs from 'node:fs';\nconst form = new FormData();\nform.append('file', new Blob([fs.readFileSync('clip.m4a')], { type: 'audio/mp4' }), 'clip.m4a');\nform.append('deviceId', 'a1b2c3d4e5f6g7h8');\nform.append('requestId', 'srv_20261211_9f3a1c');\nform.append('durationMs', '15000');\nform.append('sampleRate', '44100');\nform.append('timestamp', String(Date.now()));\nconst res = await fetch('${displayHost}/api/v1/surroundings/upload', { method: 'POST', headers: { 'X-API-Key': '${displayKey}' }, body: form });\nconsole.log(await res.json());`,
+          powershell: `$form = @{ file = Get-Item ".\\clip.m4a"; deviceId = "a1b2c3d4e5f6g7h8"; requestId = "srv_20261211_9f3a1c"; durationMs = "15000"; sampleRate = "44100" }\nInvoke-RestMethod -Uri "${displayHost}/api/v1/surroundings/upload" -Method Post -Headers @{ "X-API-Key" = "${displayKey}" } -Form $form`
+        };
+
+      case 'post-surroundings-command':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/surroundings/command \\\n  -H "Authorization: Bearer <YOUR_SESSION_TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"a1b2c3d4e5f6g7h8","durationSec":15}'`,
+          python: `import requests\nprint(requests.post("${displayHost}/api/v1/surroundings/command", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, json={"deviceId": "a1b2c3d4e5f6g7h8", "durationSec": 15}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/surroundings/command', { method: 'POST', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: 'a1b2c3d4e5f6g7h8', durationSec: 15 }) });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/surroundings/command" -Method Post -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>"; "Content-Type" = "application/json" } -Body '{"deviceId":"a1b2c3d4e5f6g7h8","durationSec":15}'`
+        };
+
+      case 'get-surroundings-clips':
+        return {
+          curl: `curl -X GET "${displayHost}/api/v1/surroundings/clips?deviceId=a1b2c3d4e5f6g7h8" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/surroundings/clips", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/surroundings/clips?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/surroundings/clips?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
       case 'get-health':
       default:
         return {
@@ -2243,7 +2327,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
+        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
           url += `?deviceId=${encodeURIComponent(queryDeviceId.trim())}`;
         }
         const res = await fetch(url, { headers });
@@ -3689,6 +3773,8 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             selectedEndpoint.hasPlayground === 'get-stream-status' ||
             selectedEndpoint.hasPlayground === 'get-websites-blocked' ||
             selectedEndpoint.hasPlayground === 'get-websites-attempts' ||
+            selectedEndpoint.hasPlayground === 'get-surroundings-status' ||
+            selectedEndpoint.hasPlayground === 'get-surroundings-clips' ||
             TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground || `get-admin-${s.key}` === selectedEndpoint.hasPlayground) ||
             selectedEndpoint.hasPlayground === 'get-admin-users' ||
             selectedEndpoint.hasPlayground === 'get-admin-stats' ||
@@ -3708,7 +3794,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
               </p>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
+                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
                   <div style={{ flex: '1 1 200px' }}>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Optional deviceId filter

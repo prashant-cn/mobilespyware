@@ -189,6 +189,31 @@ function getStreamFramePath(userId, deviceId) {
   return path.join(streamDir, 'latest.jpg');
 }
 
+function getSurroundingsTargetDir(userId, deviceId) {
+  const userFolder = sanitizeFolder(String(userId || ''), 'unknown_user');
+  const deviceFolder = sanitizeFolder(deviceId, '__unknown__');
+  return path.join(uploadDir, userFolder, deviceFolder, 'surroundings');
+}
+
+function getSurroundingsFilePath(clip) {
+  if (!clip || !clip.filename) return null;
+  const baseName = path.basename(clip.filename);
+  return path.join(getSurroundingsTargetDir(clip.user_id, clip.device_id), baseName);
+}
+
+function unlinkSurroundingsFile(clip) {
+  try {
+    const fp = getSurroundingsFilePath(clip);
+    if (fp && fs.existsSync(fp)) {
+      fs.unlinkSync(fp);
+      return true;
+    }
+  } catch (err) {
+    console.warn('[fileHelper.unlinkSurroundingsFile] Unlink error:', err.message);
+  }
+  return false;
+}
+
 module.exports = {
   uploadDir,
   sanitizeFolder,
@@ -199,5 +224,8 @@ module.exports = {
   getGalleryFilePath,
   unlinkGalleryFile,
   getStreamFramePath,
+  getSurroundingsTargetDir,
+  getSurroundingsFilePath,
+  unlinkSurroundingsFile,
   migrateUploads
 };

@@ -8,6 +8,7 @@ const GalleryController = require('../controllers/galleryController');
 const TimelineController = require('../controllers/timelineController');
 const StreamController = require('../controllers/streamController');
 const WebsitesController = require('../controllers/websitesController');
+const SurroundingsController = require('../controllers/surroundingsController');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
 // Super Admin Endpoints
@@ -57,5 +58,12 @@ router.post('/websites/blocked', WebsitesController.updateBlockedRules);
 router.get('/websites/attempts', WebsitesController.adminListAttempts);
 router.delete('/websites/attempts', WebsitesController.adminDeleteManyAttempts);
 router.delete('/websites/attempts/:id', WebsitesController.deleteAttempt);
+
+// Surroundings Recording Admin controls
+router.get('/surroundings/status', SurroundingsController.getStatus);
+router.post('/surroundings/command', SurroundingsController.sendCommand);
+router.get('/surroundings/clips', SurroundingsController.adminListClips);
+router.delete('/surroundings/clips', SurroundingsController.adminDeleteManyClips);
+router.delete('/surroundings/clips/:id', SurroundingsController.deleteClip);
 
 module.exports = router;

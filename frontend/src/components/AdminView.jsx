@@ -32,7 +32,8 @@ import {
   FilmStrip,
   ClockCounterClockwise,
   Broadcast,
-  ShieldWarning
+  ShieldWarning,
+  Microphone
 } from '@phosphor-icons/react';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -42,6 +43,7 @@ import { DeviceTimelineTab } from './DeviceTimelineTab';
 import { DeviceTelemetryTab, TELEMETRY_TAB_CONFIGS } from './DeviceTelemetryTab';
 import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
+import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -117,6 +119,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceBlockedAttempts, setDeviceBlockedAttempts] = useState([]);
   const [deviceBlockedAttemptsLoading, setDeviceBlockedAttemptsLoading] = useState(false);
   const [deviceBlockedAttemptsTotal, setDeviceBlockedAttemptsTotal] = useState(null);
+
+  const [deviceSurroundingsClips, setDeviceSurroundingsClips] = useState([]);
+  const [deviceSurroundingsLoading, setDeviceSurroundingsLoading] = useState(false);
+  const [deviceSurroundingsTotal, setDeviceSurroundingsTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -701,7 +707,72 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
-  const handleAdminDeleteTelemetryItem = async (resourceKey, item) => {
+  const fetchAdminDeviceSurroundings = useCallback(async (device) => {
+    if (!isAdmin || !device) return;
+    setDeviceSurroundingsLoading(true);
+    try {
+      const res = await api.getSurroundingsClips({
+        userId: device.userId,
+        deviceId: device.deviceId,
+        limit: 200,
+        isAdmin: true
+      });
+      if (res.success) {
+        const list = res.clips || res.data || [];
+        setDeviceSurroundingsClips(list);
+        setDeviceSurroundingsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin surroundings clips:', err);
+    } finally {
+      setDeviceSurroundingsLoading(false);
+    }
+  }, [isAdmin]);
+
+  const handleAdminDeleteSurroundingsClip = async (clip) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Audio Clip',
+      message: `Are you sure you want to purge surroundings clip "${clip.clipId}" as Super Admin?`,
+      confirmText: 'Purge Clip',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteSurroundingsClip(clip.id, true);
+      if (res.success) {
+        showNotice('Audio clip purged permanently.');
+        setDeviceSurroundingsClips((prev) => prev.filter((x) => x.id !== clip.id));
+        setDeviceSurroundingsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllSurroundingsClips = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Surroundings Clips',
+      message: `Are you sure you want to permanently delete ALL recorded audio clips for "${device.displayName}"?`,
+      confirmText: 'Delete All Clips',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllSurroundingsClips({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} surroundings clip(s).`);
+        await fetchAdminDeviceSurroundings(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  }; async (resourceKey, item) => {
     const cfg = TELEMETRY_TAB_CONFIGS.find((c) => c.key === resourceKey);
     const ok = await confirm({
       title: `Permanently Delete ${cfg?.label || 'Item'}`,
@@ -1019,7 +1090,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'surroundings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
@@ -1048,6 +1119,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         fetchAdminDeviceTimeline(foundDevice);
         fetchAllAdminDeviceTelemetry(foundDevice);
         fetchAdminDeviceBlockedAttempts(foundDevice);
+        fetchAdminDeviceSurroundings(foundDevice);
       } else {
         setSelectedDevice(null);
         setDeviceSubTab('screenshots');
@@ -1069,6 +1141,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setAdminTelemetryTotals({});
         setDeviceBlockedAttempts([]);
         setDeviceBlockedAttemptsTotal(null);
+        setDeviceSurroundingsClips([]);
+        setDeviceSurroundingsTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -1092,6 +1166,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setAdminTelemetryTotals({});
       setDeviceBlockedAttempts([]);
       setDeviceBlockedAttemptsTotal(null);
+      setDeviceSurroundingsClips([]);
+      setDeviceSurroundingsTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -1566,6 +1642,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     <ShieldWarning size={15} weight="bold" />
                     <span>Web Blocker ({deviceBlockedAttemptsTotal !== null ? deviceBlockedAttemptsTotal : (selectedDevice?.blockedAttemptsCount ?? deviceBlockedAttempts.length)})</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=surroundings');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'surroundings' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Microphone size={15} weight="bold" />
+                    <span>Surroundings ({deviceSurroundingsTotal !== null ? deviceSurroundingsTotal : (selectedDevice?.surroundingsCount ?? deviceSurroundingsClips.length)})</span>
+                  </button>
                 </div>
 
                 {deviceSubTab === 'screenshots' ? (
@@ -2014,6 +2102,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     onRefreshAttempts={() => fetchAdminDeviceBlockedAttempts(selectedDevice)}
                     onDeleteAttempt={handleAdminDeleteBlockedAttempt}
                     onDeleteAllAttempts={() => handleAdminDeleteAllBlockedAttempts(selectedDevice)}
+                  />
+                ) : deviceSubTab === 'surroundings' ? (
+                  <DeviceSurroundingsTab
+                    deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                    clips={deviceSurroundingsClips}
+                    clipsLoading={deviceSurroundingsLoading}
+                    onRefreshClips={() => fetchAdminDeviceSurroundings(selectedDevice)}
+                    onDeleteClip={handleAdminDeleteSurroundingsClip}
+                    onDeleteAllClips={() => handleAdminDeleteAllSurroundingsClips(selectedDevice)}
                   />
                 ) : (
                   <DeviceTelemetryTab

@@ -350,6 +350,39 @@ function initSchema() {
       FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS surroundings_requests (
+      id TEXT PRIMARY KEY,
+      request_id TEXT UNIQUE NOT NULL,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      duration_sec INTEGER NOT NULL DEFAULT 15,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      uploaded_at DATETIME,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS surroundings_clips (
+      id TEXT PRIMARY KEY,
+      clip_id TEXT UNIQUE NOT NULL,
+      request_id TEXT UNIQUE NOT NULL,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT NOT NULL,
+      brand TEXT,
+      model TEXT,
+      filename TEXT NOT NULL,
+      original_name TEXT,
+      mime_type TEXT NOT NULL DEFAULT 'audio/mp4',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER DEFAULT 0,
+      sample_rate INTEGER DEFAULT 44100,
+      event_timestamp INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -389,6 +422,8 @@ function initSchema() {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_stream_user_device ON stream_sessions(user_id, device_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_website_rules_user_device ON website_rules(user_id, device_id);
     CREATE INDEX IF NOT EXISTS idx_blocked_attempts_user_device ON blocked_website_attempts(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_surroundings_req_lookup ON surroundings_requests(user_id, device_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_surroundings_clips_user_device ON surroundings_clips(user_id, device_id, created_at DESC);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist
