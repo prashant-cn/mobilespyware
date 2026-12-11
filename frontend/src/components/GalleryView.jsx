@@ -29,7 +29,8 @@ import {
   Broadcast,
   ShieldWarning,
   Microphone,
-  Prohibit
+  Prohibit,
+  Camera
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -41,6 +42,7 @@ import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
+import { DeviceCameraTab } from './DeviceCameraTab';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -110,6 +112,10 @@ export function GalleryView({
   const [blockedAppAttempts, setBlockedAppAttempts] = useState([]);
   const [blockedAppAttemptsLoading, setBlockedAppAttemptsLoading] = useState(false);
   const [blockedAppAttemptsTotal, setBlockedAppAttemptsTotal] = useState(null);
+
+  const [cameraPhotos, setCameraPhotos] = useState([]);
+  const [cameraLoading, setCameraLoading] = useState(false);
+  const [cameraTotal, setCameraTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -455,6 +461,45 @@ export function GalleryView({
     }
   };
 
+  const fetchDeviceCameraPhotos = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setCameraLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getCameraPhotos({ deviceId: normalizedDeviceId, limit: 200 });
+      if (res.success) {
+        const list = res.photos || res.data || [];
+        setCameraPhotos(list);
+        setCameraTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load camera photos:', err);
+    } finally {
+      setCameraLoading(false);
+    }
+  }, []);
+
+  const handleDeleteCameraPhoto = async (photo) => {
+    const ok = await confirm({
+      title: 'Delete Camera Photo',
+      message: `Are you sure you want to delete remote camera photo "${photo.photoId}"?`,
+      confirmText: 'Delete Photo',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteCameraPhoto(photo.id, false);
+      if (res.success) {
+        setCameraPhotos((prev) => prev.filter((x) => x.id !== photo.id));
+        setCameraTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete camera photo:', err);
+    }
+  };
+
   const fetchDeviceBlockedAppAttempts = useCallback(async (deviceId) => {
     if (!deviceId) return;
     setBlockedAppAttemptsLoading(true);
@@ -595,7 +640,7 @@ export function GalleryView({
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
@@ -616,6 +661,7 @@ export function GalleryView({
       fetchDeviceBlockedAttempts(urlDeviceId);
       fetchDeviceBlockedAppAttempts(urlDeviceId);
       fetchDeviceSurroundingsClips(urlDeviceId);
+      fetchDeviceCameraPhotos(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
           ...filters,
@@ -646,6 +692,8 @@ export function GalleryView({
         setSurroundingsTotal(null);
         setBlockedAppAttempts([]);
         setBlockedAppAttemptsTotal(null);
+        setCameraPhotos([]);
+        setCameraTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -657,7 +705,7 @@ export function GalleryView({
         }
       }
     }
-  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceBlockedAppAttempts, fetchDeviceSurroundingsClips]);
+  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceBlockedAppAttempts, fetchDeviceSurroundingsClips, fetchDeviceCameraPhotos]);
 
   // Handler: Enter a device folder
   const handleOpenDeviceFolder = (device) => {
@@ -889,6 +937,15 @@ export function GalleryView({
           >
             <Microphone size={16} weight="bold" />
             <span>Surroundings ({surroundingsTotal !== null ? surroundingsTotal : (selectedDevice?.surroundingsCount ?? surroundingsClips.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=camera')}
+            className={`btn btn-sm ${deviceTab === 'camera' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Camera size={16} weight="bold" />
+            <span>Remote Camera ({cameraTotal !== null ? cameraTotal : (selectedDevice?.cameraCount ?? cameraPhotos.length)})</span>
           </button>
         </div>
 
@@ -1399,6 +1456,16 @@ export function GalleryView({
             clipsLoading={surroundingsLoading}
             onRefreshClips={() => fetchDeviceSurroundingsClips(selectedDevice.deviceId)}
             onDeleteClip={handleDeleteSurroundingsClip}
+          />
+        ) : deviceTab === 'camera' ? (
+          <DeviceCameraTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+            photos={cameraPhotos}
+            photosLoading={cameraLoading}
+            onRefreshPhotos={() => fetchDeviceCameraPhotos(selectedDevice.deviceId)}
+            onDeletePhoto={handleDeleteCameraPhoto}
           />
         ) : (
           <DeviceTelemetryTab

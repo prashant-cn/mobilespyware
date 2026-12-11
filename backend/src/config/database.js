@@ -409,6 +409,41 @@ function initSchema() {
       FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
     );
 
+    CREATE TABLE IF NOT EXISTS camera_requests (
+      id TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      lens TEXT NOT NULL DEFAULT 'back',
+      quality INTEGER NOT NULL DEFAULT 85,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      uploaded_at DATETIME,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS camera_photos (
+      id TEXT PRIMARY KEY,
+      photo_id TEXT NOT NULL UNIQUE,
+      request_id TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT,
+      brand TEXT,
+      model TEXT,
+      lens TEXT DEFAULT 'back',
+      filename TEXT NOT NULL,
+      original_name TEXT,
+      mime_type TEXT,
+      size_bytes INTEGER DEFAULT 0,
+      width INTEGER DEFAULT 0,
+      height INTEGER DEFAULT 0,
+      event_timestamp INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -452,6 +487,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_surroundings_clips_user_device ON surroundings_clips(user_id, device_id, created_at DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_apps_user_device ON blocked_app_rules(user_id, device_id);
     CREATE INDEX IF NOT EXISTS idx_blocked_app_attempts_user_device ON blocked_app_attempts(user_id, device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_camera_req_lookup ON camera_requests(user_id, device_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_camera_photos_user_device ON camera_photos(user_id, device_id, created_at DESC);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist

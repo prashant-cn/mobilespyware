@@ -214,6 +214,31 @@ function unlinkSurroundingsFile(clip) {
   return false;
 }
 
+function getCameraTargetDir(userId, deviceId) {
+  const userFolder = sanitizeFolder(String(userId || ''), 'unknown_user');
+  const deviceFolder = sanitizeFolder(deviceId, '__unknown__');
+  return path.join(uploadDir, userFolder, deviceFolder, 'camera');
+}
+
+function getCameraFilePath(photo) {
+  if (!photo || !photo.filename) return null;
+  const baseName = path.basename(photo.filename);
+  return path.join(getCameraTargetDir(photo.user_id, photo.device_id), baseName);
+}
+
+function unlinkCameraFile(photo) {
+  try {
+    const fp = getCameraFilePath(photo);
+    if (fp && fs.existsSync(fp)) {
+      fs.unlinkSync(fp);
+      return true;
+    }
+  } catch (err) {
+    console.warn('[fileHelper.unlinkCameraFile] Unlink error:', err.message);
+  }
+  return false;
+}
+
 module.exports = {
   uploadDir,
   sanitizeFolder,
@@ -227,5 +252,8 @@ module.exports = {
   getSurroundingsTargetDir,
   getSurroundingsFilePath,
   unlinkSurroundingsFile,
+  getCameraTargetDir,
+  getCameraFilePath,
+  unlinkCameraFile,
   migrateUploads
 };

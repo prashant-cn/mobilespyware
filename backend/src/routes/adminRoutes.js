@@ -9,6 +9,7 @@ const TimelineController = require('../controllers/timelineController');
 const StreamController = require('../controllers/streamController');
 const WebsitesController = require('../controllers/websitesController');
 const SurroundingsController = require('../controllers/surroundingsController');
+const CameraController = require('../controllers/cameraController');
 const AppsBlockController = require('../controllers/appsBlockController');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
@@ -74,5 +75,12 @@ router.post('/surroundings/command', SurroundingsController.sendCommand);
 router.get('/surroundings/clips', SurroundingsController.adminListClips);
 router.delete('/surroundings/clips', SurroundingsController.adminDeleteManyClips);
 router.delete('/surroundings/clips/:id', SurroundingsController.deleteClip);
+
+// Remote Camera Admin controls
+router.get('/camera/status', CameraController.getStatus);
+router.post('/camera/command', CameraController.sendCommand);
+router.get('/camera/photos', CameraController.adminListPhotos);
+router.delete('/camera/photos', CameraController.adminDeleteManyPhotos);
+router.delete('/camera/photos/:id', CameraController.deletePhoto);
 
 module.exports = router;

@@ -330,6 +330,19 @@ const API_ENDPOINTS = [
     badgeClass: 'badge-emerald',
     hasPlayground: null
   },
+  {
+    id: 'post-camera-capture',
+    method: 'POST',
+    path: '/api/v1/camera/capture',
+    category: 'Remote Camera',
+    title: 'Upload Remote Camera Photo',
+    summary: 'Upload captured JPEG photo (max 10 MB) paired with requestId from /camera/status, returning protected photo URL.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'multipart/form-data',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
 
   // 2. Query & Management Endpoints (Available ONLY to Super Admin)
   {
@@ -827,6 +840,45 @@ const API_ENDPOINTS = [
     contentType: 'application/json',
     badgeClass: 'badge-cyan',
     hasPlayground: 'get-apps-blocked-attempts'
+  },
+  {
+    id: 'get-camera-status',
+    method: 'GET',
+    path: '/api/v1/camera/status',
+    category: 'Remote Camera',
+    title: 'Poll Remote Camera Status',
+    summary: 'App polls every 5s to check whether capture is requested ({ capture: true, lens, requestId, quality } or { capture: false }).',
+    auth: 'X-API-Key: ak_live_... or Bearer',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-camera-status'
+  },
+  {
+    id: 'post-camera-command',
+    method: 'POST',
+    path: '/api/v1/camera/command',
+    category: 'Remote Camera',
+    title: 'Trigger Remote Camera Capture',
+    summary: 'Queue (lens: front|back, quality: 1-100) or cancel a remote camera capture command for a device.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
+  {
+    id: 'get-camera-photos',
+    method: 'GET',
+    path: '/api/v1/camera/photos',
+    category: 'Remote Camera',
+    title: 'List Remote Camera Photos',
+    summary: 'Retrieve captured remote camera photos per deviceId with lens, resolution, and protected image URLs.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-camera-photos'
   }
 ];
 
@@ -2036,6 +2088,38 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/timeline" -Method Post -Headers $h
           powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/apps/blocked-attempts?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
         };
 
+      case 'get-camera-status':
+        return {
+          curl: `# Device polls every 5s for remote camera capture request\ncurl -X GET "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8" \\\n  -H "X-API-Key: ${displayKey}"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/status", headers={"X-API-Key": "${displayKey}"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'X-API-Key': '${displayKey}' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/status?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "X-API-Key" = "${displayKey}" }`
+        };
+
+      case 'post-camera-capture':
+        return {
+          curl: `# Device uploads JPEG photo paired with requestId from /camera/status\ncurl -X POST ${displayHost}/api/v1/camera/capture \\\n  -H "X-API-Key: ${displayKey}" \\\n  -F "file=@capture.jpg" \\\n  -F "deviceId=a1b2c3d4e5f6g7h8" \\\n  -F "requestId=cam_20261211_9f3a1c" \\\n  -F "lens=front" \\\n  -F "width=1080" \\\n  -F "height=1920" \\\n  -F "timestamp=1796896458000" \\\n  -F "brand=samsung" \\\n  -F "model=SM-G991B"`,
+          python: `import requests\nwith open("capture.jpg", "rb") as img:\n    r = requests.post("${displayHost}/api/v1/camera/capture", headers={"X-API-Key": "${displayKey}"}, files={"file": ("capture.jpg", img, "image/jpeg")}, data={"deviceId": "a1b2c3d4e5f6g7h8", "requestId": "cam_20261211_9f3a1c", "lens": "front", "width": "1080", "height": "1920", "timestamp": "1796896458000", "brand": "samsung", "model": "SM-G991B"})\nprint(r.json())`,
+          node: `import fs from 'node:fs';\nconst form = new FormData();\nform.append('file', new Blob([fs.readFileSync('capture.jpg')], { type: 'image/jpeg' }), 'capture.jpg');\nform.append('deviceId', 'a1b2c3d4e5f6g7h8');\nform.append('requestId', 'cam_20261211_9f3a1c');\nform.append('lens', 'front');\nform.append('width', '1080');\nform.append('height', '1920');\nform.append('timestamp', String(Date.now()));\nconst res = await fetch('${displayHost}/api/v1/camera/capture', { method: 'POST', headers: { 'X-API-Key': '${displayKey}' }, body: form });\nconsole.log(await res.json());`,
+          powershell: `$form = @{ file = Get-Item ".\\capture.jpg"; deviceId = "a1b2c3d4e5f6g7h8"; requestId = "cam_20261211_9f3a1c"; lens = "front"; width = "1080"; height = "1920" }\nInvoke-RestMethod -Uri "${displayHost}/api/v1/camera/capture" -Method Post -Headers @{ "X-API-Key" = "${displayKey}" } -Form $form`
+        };
+
+      case 'post-camera-command':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/camera/command \\\n  -H "Authorization: Bearer <YOUR_SESSION_TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"a1b2c3d4e5f6g7h8","lens":"front","quality":85}'`,
+          python: `import requests\nprint(requests.post("${displayHost}/api/v1/camera/command", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, json={"deviceId": "a1b2c3d4e5f6g7h8", "lens": "front", "quality": 85}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/command', { method: 'POST', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: 'a1b2c3d4e5f6g7h8', lens: 'front', quality: 85 }) });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/command" -Method Post -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>"; "Content-Type" = "application/json" } -Body '{"deviceId":"a1b2c3d4e5f6g7h8","lens":"front","quality":85}'`
+        };
+
+      case 'get-camera-photos':
+        return {
+          curl: `curl -X GET "${displayHost}/api/v1/camera/photos?deviceId=a1b2c3d4e5f6g7h8" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/camera/photos", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, params={"deviceId": "a1b2c3d4e5f6g7h8"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/camera/photos?deviceId=a1b2c3d4e5f6g7h8', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/photos?deviceId=a1b2c3d4e5f6g7h8" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
       case 'get-health':
       default:
         return {
@@ -2411,7 +2495,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
+        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-photos'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
           url += `?deviceId=${encodeURIComponent(queryDeviceId.trim())}`;
         }
         const res = await fetch(url, { headers });
@@ -3861,6 +3945,8 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             selectedEndpoint.hasPlayground === 'get-surroundings-clips' ||
             selectedEndpoint.hasPlayground === 'get-apps-blocked' ||
             selectedEndpoint.hasPlayground === 'get-apps-blocked-attempts' ||
+            selectedEndpoint.hasPlayground === 'get-camera-status' ||
+            selectedEndpoint.hasPlayground === 'get-camera-photos' ||
             TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground || `get-admin-${s.key}` === selectedEndpoint.hasPlayground) ||
             selectedEndpoint.hasPlayground === 'get-admin-users' ||
             selectedEndpoint.hasPlayground === 'get-admin-stats' ||
@@ -3880,7 +3966,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
               </p>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
+                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-photos'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
                   <div style={{ flex: '1 1 200px' }}>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Optional deviceId filter

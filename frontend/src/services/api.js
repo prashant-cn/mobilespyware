@@ -687,6 +687,47 @@ export const api = {
     return request(`/admin/apps/blocked-attempts${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
     });
+  },
+
+  // Remote Camera APIs
+  getCameraStatus: ({ deviceId, userId = '', isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ deviceId });
+    if (userId) params.append('userId', userId);
+    const prefix = isAdmin ? '/admin/camera/status' : '/camera/status';
+    return request(`${prefix}?${params.toString()}`);
+  },
+
+  triggerCameraCommand: ({ deviceId, userId = '', lens = 'back', quality = 85, cancel = false, isAdmin = false } = {}) => {
+    const endpoint = isAdmin ? '/admin/camera/command' : '/camera/command';
+    return request(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, lens, quality, cancel, ...(userId ? { userId } : {}) })
+    });
+  },
+
+  getCameraPhotos: ({ deviceId = '', userId = '', search = '', page = 1, limit = 100, isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ page, limit });
+    if (deviceId) params.append('deviceId', deviceId);
+    if (userId) params.append('userId', userId);
+    if (search) params.append('search', search);
+    const endpoint = isAdmin ? '/admin/camera/photos' : '/camera/photos';
+    return request(`${endpoint}?${params.toString()}`);
+  },
+
+  deleteCameraPhoto: (id, isAdmin = false) =>
+    request(isAdmin ? `/admin/camera/photos/${id}` : `/camera/photos/${id}`, {
+      method: 'DELETE'
+    }),
+
+  adminDeleteAllCameraPhotos: ({ userId = '', deviceId = '', search = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (userId) params.append('userId', userId);
+    if (deviceId) params.append('deviceId', deviceId);
+    if (search) params.append('search', search);
+    const qs = params.toString();
+    return request(`/admin/camera/photos${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE'
+    });
   }
 };
 
@@ -701,7 +742,7 @@ export function getMediaUrl(url) {
     ? (localStorage.getItem('shotvault_token') || localStorage.getItem('token'))
     : null;
 
-  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/api/v1/surroundings/') || resolved.includes('/raw') || resolved.includes('/download') || resolved.includes('/audio'))) {
+  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/api/v1/surroundings/') || resolved.includes('/api/v1/camera/') || resolved.includes('/raw') || resolved.includes('/download') || resolved.includes('/audio'))) {
     if (!resolved.includes('token=')) {
       const separator = resolved.includes('?') ? '&' : '?';
       resolved = `${resolved}${separator}token=${encodeURIComponent(token)}`;

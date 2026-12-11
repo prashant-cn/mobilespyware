@@ -35,7 +35,8 @@ import {
   ShieldWarning,
   Microphone,
   CaretDown,
-  CaretUp
+  CaretUp,
+  Camera
 } from '@phosphor-icons/react';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -47,6 +48,7 @@ import { DeviceLiveStreamTab } from './DeviceLiveStreamTab';
 import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
+import { DeviceCameraTab } from './DeviceCameraTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -148,6 +150,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceBlockedAppAttempts, setDeviceBlockedAppAttempts] = useState([]);
   const [deviceBlockedAppAttemptsLoading, setDeviceBlockedAppAttemptsLoading] = useState(false);
   const [deviceBlockedAppAttemptsTotal, setDeviceBlockedAppAttemptsTotal] = useState(null);
+
+  const [deviceCameraPhotos, setDeviceCameraPhotos] = useState([]);
+  const [deviceCameraLoading, setDeviceCameraLoading] = useState(false);
+  const [deviceCameraTotal, setDeviceCameraTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -799,6 +805,72 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
+  const fetchAdminDeviceCamera = useCallback(async (device) => {
+    if (!device) return;
+    setDeviceCameraLoading(true);
+    try {
+      const res = await api.getCameraPhotos({
+        deviceId: device.deviceId,
+        userId: device.userId,
+        limit: 200,
+        isAdmin: true
+      });
+      if (res.success) {
+        const list = res.photos || res.data || [];
+        setDeviceCameraPhotos(list);
+        setDeviceCameraTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin camera photos:', err);
+    } finally {
+      setDeviceCameraLoading(false);
+    }
+  }, []);
+
+  const handleAdminDeleteCameraPhoto = async (photo) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Camera Photo',
+      message: `Are you sure you want to purge camera photo "${photo.photoId}" as Super Admin?`,
+      confirmText: 'Purge Photo',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteCameraPhoto(photo.id, true);
+      if (res.success) {
+        setDeviceCameraPhotos((prev) => prev.filter((x) => x.id !== photo.id));
+        setDeviceCameraTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllCameraPhotos = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Remote Camera Photos',
+      message: `Are you sure you want to permanently delete ALL remote camera photos for "${device.displayName}"?`,
+      confirmText: 'Delete All Photos',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllCameraPhotos({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} camera photo(s).`);
+        await fetchAdminDeviceCamera(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
   const fetchAdminDeviceBlockedAppAttempts = useCallback(async (device) => {
     if (!device) return;
     setDeviceBlockedAppAttemptsLoading(true);
@@ -1182,7 +1254,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
@@ -1213,6 +1285,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         fetchAdminDeviceBlockedAttempts(foundDevice);
         fetchAdminDeviceBlockedAppAttempts(foundDevice);
         fetchAdminDeviceSurroundings(foundDevice);
+        fetchAdminDeviceCamera(foundDevice);
       } else {
         setSelectedDevice(null);
         setDeviceSubTab('screenshots');
@@ -1238,6 +1311,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setDeviceSurroundingsTotal(null);
         setDeviceBlockedAppAttempts([]);
         setDeviceBlockedAppAttemptsTotal(null);
+        setDeviceCameraPhotos([]);
+        setDeviceCameraTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -1265,6 +1340,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setDeviceSurroundingsTotal(null);
       setDeviceBlockedAppAttempts([]);
       setDeviceBlockedAppAttemptsTotal(null);
+      setDeviceCameraPhotos([]);
+      setDeviceCameraTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -1820,6 +1897,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     <Microphone size={15} weight="bold" />
                     <span>Surroundings ({deviceSurroundingsTotal !== null ? deviceSurroundingsTotal : (selectedDevice?.surroundingsCount ?? deviceSurroundingsClips.length)})</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=camera');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'camera' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Camera size={15} weight="bold" />
+                    <span>Remote Camera ({deviceCameraTotal !== null ? deviceCameraTotal : (selectedDevice?.cameraCount ?? deviceCameraPhotos.length)})</span>
+                  </button>
                 </div>
 
                 {deviceSubTab === 'screenshots' ? (
@@ -2293,6 +2382,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     onRefreshClips={() => fetchAdminDeviceSurroundings(selectedDevice)}
                     onDeleteClip={handleAdminDeleteSurroundingsClip}
                     onDeleteAllClips={() => handleAdminDeleteAllSurroundingsClips(selectedDevice)}
+                  />
+                ) : deviceSubTab === 'camera' ? (
+                  <DeviceCameraTab
+                    deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                    photos={deviceCameraPhotos}
+                    photosLoading={deviceCameraLoading}
+                    onRefreshPhotos={() => fetchAdminDeviceCamera(selectedDevice)}
+                    onDeletePhoto={handleAdminDeleteCameraPhoto}
+                    onDeleteAllPhotos={() => handleAdminDeleteAllCameraPhotos(selectedDevice)}
                   />
                 ) : (
                   <DeviceTelemetryTab
