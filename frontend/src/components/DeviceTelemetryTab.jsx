@@ -14,9 +14,11 @@ import {
   Copy,
   Check,
   Sparkle,
-  ArrowSquareOut
+  ArrowSquareOut,
+  Power,
+  XCircle
 } from '@phosphor-icons/react';
-import { copyToClipboard } from '../services/api';
+import { api, copyToClipboard } from '../services/api';
 
 export const TELEMETRY_TAB_CONFIGS = [
   {
@@ -125,7 +127,9 @@ export const TELEMETRY_TAB_CONFIGS = [
 export function DeviceTelemetryTab({
   resourceKey,
   deviceId,
+  userId = '',
   deviceTitle,
+  isAdmin = false,
   items = [],
   loading = false,
   onRefresh,
@@ -138,10 +142,49 @@ export function DeviceTelemetryTab({
   const [activeFilter, setActiveFilter] = useState('');
   const [copiedId, setCopiedId] = useState(null);
 
+  // Auto Location Enabler state (used when resourceKey === 'location')
+  const [locToggle, setLocToggle] = useState(null);
+  const [locToggleLoading, setLocToggleLoading] = useState(false);
+
   useEffect(() => {
     setSearch('');
     setActiveFilter('');
   }, [resourceKey, deviceId]);
+
+  useEffect(() => {
+    if (resourceKey !== 'location' || !deviceId) {
+      setLocToggle(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadState = async () => {
+      try {
+        const res = await api.getLocationToggleStatus({ deviceId, userId, isAdmin });
+        if (!cancelled && res) setLocToggle(res);
+      } catch {
+        // ignore transient poll failures
+      }
+    };
+    loadState();
+    const timer = setInterval(loadState, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [resourceKey, deviceId, userId, isAdmin]);
+
+  const handleLocationCommand = async (action) => {
+    if (!deviceId) return;
+    setLocToggleLoading(true);
+    try {
+      const res = await api.triggerLocationToggleCommand({ deviceId, userId, action, isAdmin });
+      if (res) setLocToggle(res);
+    } catch (err) {
+      console.error('Failed to send location toggle command:', err);
+    } finally {
+      setLocToggleLoading(false);
+    }
+  };
 
   const filteredItems = useMemo(() => {
     return (items || []).filter((item) => {
@@ -169,6 +212,102 @@ export function DeviceTelemetryTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* Auto Location Enabler Remote Control Card (Location tab only) */}
+      {resourceKey === 'location' && (
+        <div
+          className="glass-card"
+          data-testid="location-enabler-card"
+          style={{
+            padding: '14px 18px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(16, 185, 129, 0.12)',
+                color: '#10b981',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <MapPin size={20} weight="fill" />
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, fontSize: '14.5px', color: 'var(--text-primary)' }}>
+                  Auto Location Enabler (GPS)
+                </span>
+                <span
+                  data-testid="location-toggle-status-badge"
+                  className={`badge ${
+                    locToggle?.displayState === 'completed'
+                      ? 'badge-emerald'
+                      : locToggle?.displayState === 'waiting_for_unlock' || locToggle?.displayState === 'pending'
+                        ? 'badge-amber'
+                        : 'badge-dim'
+                  }`}
+                  style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px' }}
+                >
+                  {locToggle?.statusText || 'Idle'}
+                </span>
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                {locToggle?.displayState === 'waiting_for_unlock'
+                  ? 'Phone is locked or screen is off — command will execute automatically once unlocked with screen on.'
+                  : <>Device polls <code>GET /api/v1/location/toggle-status</code> every 10s (executes only when unlocked &amp; screen on).</>}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="turn-location-on-btn"
+              disabled={locToggleLoading}
+              onClick={() => handleLocationCommand('enable')}
+              className="btn btn-primary btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Power size={14} weight="bold" />
+              <span>Turn Location ON</span>
+            </button>
+            <button
+              type="button"
+              data-testid="turn-location-off-btn"
+              disabled={locToggleLoading}
+              onClick={() => handleLocationCommand('disable')}
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Power size={14} weight="bold" />
+              <span>Turn Location OFF</span>
+            </button>
+            {locToggle?.status === 'pending' && (
+              <button
+                type="button"
+                data-testid="cancel-location-toggle-btn"
+                disabled={locToggleLoading}
+                onClick={() => handleLocationCommand('cancel')}
+                className="btn btn-danger btn-sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              >
+                <XCircle size={14} weight="bold" />
+                <span>Cancel</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Filter & Search Toolbar */}
       <div
         className="glass-card"

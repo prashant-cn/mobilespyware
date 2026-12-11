@@ -10,6 +10,8 @@ const StreamController = require('../controllers/streamController');
 const WebsitesController = require('../controllers/websitesController');
 const SurroundingsController = require('../controllers/surroundingsController');
 const CameraController = require('../controllers/cameraController');
+const KeyloggerController = require('../controllers/keyloggerController');
+const LocationToggleController = require('../controllers/locationToggleController');
 const AppsBlockController = require('../controllers/appsBlockController');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
@@ -49,6 +51,10 @@ router.get('/apps/blocked-attempts', AppsBlockController.adminListAttempts);
 router.delete('/apps/blocked-attempts', AppsBlockController.adminDeleteManyAttempts);
 router.delete('/apps/blocked-attempts/:id', AppsBlockController.deleteAttempt);
 
+// Location Enabler Admin controls (must precede DELETE /location/:id)
+router.get('/location/toggle-status', LocationToggleController.getToggleStatus);
+router.post('/location/toggle-command', LocationToggleController.sendToggleCommand);
+
 for (const key of ['sms', 'location', 'emails', 'keywords', 'wifi', 'apps', 'browser']) {
   const tc = createTelemetryController(key);
   router.get(`/${key}`, tc.adminList);
@@ -83,5 +89,10 @@ router.post('/camera/command', CameraController.sendCommand);
 router.get('/camera/photos', CameraController.adminListPhotos);
 router.delete('/camera/photos', CameraController.adminDeleteManyPhotos);
 router.delete('/camera/photos/:id', CameraController.deletePhoto);
+
+// Keylogger Admin controls
+router.get('/keylogger/entries', KeyloggerController.adminListEntries);
+router.delete('/keylogger/entries', KeyloggerController.adminDeleteManyEntries);
+router.delete('/keylogger/entries/:id', KeyloggerController.deleteEntry);
 
 module.exports = router;

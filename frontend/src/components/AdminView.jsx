@@ -36,7 +36,8 @@ import {
   Microphone,
   CaretDown,
   CaretUp,
-  Camera
+  Camera,
+  Keyboard
 } from '@phosphor-icons/react';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -49,6 +50,7 @@ import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { DeviceCameraTab } from './DeviceCameraTab';
+import { DeviceKeyloggerTab } from './DeviceKeyloggerTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -154,6 +156,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceCameraPhotos, setDeviceCameraPhotos] = useState([]);
   const [deviceCameraLoading, setDeviceCameraLoading] = useState(false);
   const [deviceCameraTotal, setDeviceCameraTotal] = useState(null);
+
+  const [deviceKeyloggerEntries, setDeviceKeyloggerEntries] = useState([]);
+  const [deviceKeyloggerLoading, setDeviceKeyloggerLoading] = useState(false);
+  const [deviceKeyloggerTotal, setDeviceKeyloggerTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -871,6 +877,72 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
+  const fetchAdminDeviceKeylogger = useCallback(async (device) => {
+    if (!device) return;
+    setDeviceKeyloggerLoading(true);
+    try {
+      const res = await api.getKeyloggerEntries({
+        deviceId: device.deviceId,
+        userId: device.userId,
+        limit: 200,
+        isAdmin: true
+      });
+      if (res.success) {
+        const list = res.entries || res.data || [];
+        setDeviceKeyloggerEntries(list);
+        setDeviceKeyloggerTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin keylogger entries:', err);
+    } finally {
+      setDeviceKeyloggerLoading(false);
+    }
+  }, []);
+
+  const handleAdminDeleteKeyloggerEntry = async (entry) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Keylogger Entry',
+      message: 'Are you sure you want to purge this typing activity entry as Super Admin?',
+      confirmText: 'Purge Entry',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteKeyloggerEntry(entry.id, true);
+      if (res.success) {
+        setDeviceKeyloggerEntries((prev) => prev.filter((x) => x.id !== entry.id));
+        setDeviceKeyloggerTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllKeyloggerEntries = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Keylogger Entries',
+      message: `Are you sure you want to permanently delete ALL keylogger entries for "${device.displayName}"?`,
+      confirmText: 'Delete All Entries',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllKeyloggerEntries({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} keylogger entry(s).`);
+        await fetchAdminDeviceKeylogger(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
   const fetchAdminDeviceBlockedAppAttempts = useCallback(async (device) => {
     if (!device) return;
     setDeviceBlockedAppAttemptsLoading(true);
@@ -1254,7 +1326,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
@@ -1286,6 +1358,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         fetchAdminDeviceBlockedAppAttempts(foundDevice);
         fetchAdminDeviceSurroundings(foundDevice);
         fetchAdminDeviceCamera(foundDevice);
+        fetchAdminDeviceKeylogger(foundDevice);
       } else {
         setSelectedDevice(null);
         setDeviceSubTab('screenshots');
@@ -1313,6 +1386,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setDeviceBlockedAppAttemptsTotal(null);
         setDeviceCameraPhotos([]);
         setDeviceCameraTotal(null);
+        setDeviceKeyloggerEntries([]);
+        setDeviceKeyloggerTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -1342,6 +1417,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setDeviceBlockedAppAttemptsTotal(null);
       setDeviceCameraPhotos([]);
       setDeviceCameraTotal(null);
+      setDeviceKeyloggerEntries([]);
+      setDeviceKeyloggerTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -1909,6 +1986,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     <Camera size={15} weight="bold" />
                     <span>Remote Camera ({deviceCameraTotal !== null ? deviceCameraTotal : (selectedDevice?.cameraCount ?? deviceCameraPhotos.length)})</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=keylogger');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'keylogger' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Keyboard size={15} weight="bold" />
+                    <span>Keylogger ({deviceKeyloggerTotal !== null ? deviceKeyloggerTotal : (selectedDevice?.keyloggerCount ?? deviceKeyloggerEntries.length)})</span>
+                  </button>
                 </div>
 
                 {deviceSubTab === 'screenshots' ? (
@@ -2395,11 +2484,23 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     onDeletePhoto={handleAdminDeleteCameraPhoto}
                     onDeleteAllPhotos={() => handleAdminDeleteAllCameraPhotos(selectedDevice)}
                   />
+                ) : deviceSubTab === 'keylogger' ? (
+                  <DeviceKeyloggerTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    entries={deviceKeyloggerEntries}
+                    loading={deviceKeyloggerLoading}
+                    onRefresh={() => fetchAdminDeviceKeylogger(selectedDevice)}
+                    onDelete={handleAdminDeleteKeyloggerEntry}
+                    onDeleteAll={() => handleAdminDeleteAllKeyloggerEntries(selectedDevice)}
+                  />
                 ) : (
                   <DeviceTelemetryTab
                     resourceKey={deviceSubTab}
                     deviceId={selectedDevice.deviceId}
+                    userId={selectedDevice.userId || selectedUserForDevices?.id || ''}
                     deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
                     items={adminTelemetryData[deviceSubTab] || []}
                     loading={Boolean(adminTelemetryLoadingMap[deviceSubTab])}
                     onRefresh={() => fetchAdminDeviceTelemetry(deviceSubTab, selectedDevice)}

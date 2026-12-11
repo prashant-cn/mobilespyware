@@ -262,6 +262,7 @@ class ScreenshotController {
         surroundingsCount: d.surroundingsCount || 0,
         blockedAppAttemptsCount: d.blockedAppAttemptsCount || 0,
         cameraCount: d.cameraCount || 0,
+        keyloggerCount: d.keyloggerCount || 0,
         totalBytes: d.totalBytes,
         totalFormatted: formatBytes(d.totalBytes),
         lastActivity: d.lastActivity,

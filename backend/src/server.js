@@ -6,6 +6,7 @@ const { migrateUploads } = require('./utils/fileHelper');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const { pruneExpiredKeylogs, startKeyloggerRetentionJob } = require('./models/Keylogger');
 
 // Enable CORS for frontend and external API clients
 app.use(cors({
@@ -13,6 +14,17 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key']
 }));
+
+// Route-specific 500 KB JSON body parser for high-volume Keylogger batches (413 if >500 KB, 400 on bad JSON)
+app.use('/api/v1/keylogger', express.json({ limit: '500kb' }), (err, req, res, next) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({ ok: false, success: false, error: 'Keylogger payload exceeds 500 KB limit.' });
+  }
+  if (err) {
+    return res.status(400).json({ ok: false, success: false, error: 'Invalid JSON payload: ' + err.message });
+  }
+  return next();
+});
 
 // Body parsers
 app.use(express.json({ limit: '50mb' }));
@@ -74,6 +86,9 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`[Public Upload Endpoint] POST http://0.0.0.0:${PORT}/api/v1/screenshots/upload`);
   // Ensure uploads directory is organized by user and device
   migrateUploads();
+  // Start 90-day keylogger retention cleanup
+  pruneExpiredKeylogs();
+  startKeyloggerRetentionJob();
 });
 
 module.exports = app;

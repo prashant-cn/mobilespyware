@@ -17,7 +17,8 @@ const DEVICE_FEATURE_TABLES = [
   { table: 'blocked_website_attempts', prop: 'blockedAttemptsCount' },
   { table: 'surroundings_clips', prop: 'surroundingsCount' },
   { table: 'blocked_app_attempts', prop: 'blockedAppAttemptsCount' },
-  { table: 'camera_photos', prop: 'cameraCount' }
+  { table: 'camera_photos', prop: 'cameraCount' },
+  { table: 'keylogger_entries', prop: 'keyloggerCount' }
 ];
 
 function buildDeviceFeatureCounts(stmts, userId, deviceId) {

@@ -356,6 +356,32 @@ const API_ENDPOINTS = [
     badgeClass: 'badge-emerald',
     hasPlayground: null
   },
+  {
+    id: 'post-keylogger-batch',
+    method: 'POST',
+    path: '/api/v1/keylogger/batch',
+    category: 'Keylogger',
+    title: 'Ingest Keylogger Text Batch',
+    summary: 'Append-only bulk insert (up to 50 entries, 500 KB max) of typing activity per device with 90-day retention.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
+  {
+    id: 'post-location-toggle-report',
+    method: 'POST',
+    path: '/api/v1/location/toggle-report',
+    category: 'Location',
+    title: 'Report Location Toggle Execution',
+    summary: 'Device reports completion after toggling GPS/Location ON or OFF in Settings so the dashboard marks it Completed.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
 
   // 2. Query & Management Endpoints (Available ONLY to Super Admin)
   {
@@ -573,6 +599,19 @@ const API_ENDPOINTS = [
     category: 'Remote Camera',
     title: 'Delete Remote Camera Photo',
     summary: 'Permanently remove a captured remote camera JPEG photo from disk and database.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-danger',
+    hasPlayground: null
+  },
+  {
+    id: 'delete-keylogger-entry',
+    method: 'DELETE',
+    path: '/api/v1/keylogger/entries/:id',
+    category: 'Keylogger',
+    title: 'Delete Keylogger Entry',
+    summary: 'Remove a single recorded typing activity entry from device records.',
     auth: 'Authorization: Bearer <token>',
     authType: 'bearer',
     contentType: 'application/json',
@@ -905,6 +944,45 @@ const API_ENDPOINTS = [
     contentType: 'application/json',
     badgeClass: 'badge-cyan',
     hasPlayground: 'get-camera-photos'
+  },
+  {
+    id: 'get-keylogger-entries',
+    method: 'GET',
+    path: '/api/v1/keylogger/entries',
+    category: 'Keylogger',
+    title: 'List Keylogger Typing Entries',
+    summary: 'Fetch typing activity entries ordered newest-first with formatted date field, searchable by text, app, or hint.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-keylogger-entries'
+  },
+  {
+    id: 'get-location-toggle-status',
+    method: 'GET',
+    path: '/api/v1/location/toggle-status',
+    category: 'Location',
+    title: 'Poll Location Enabler Status',
+    summary: 'Device polls every 10s with deviceId, locked, and screenOn booleans; returns enable/disable only when unlocked with screenOn=true.',
+    auth: 'X-API-Key: ak_live_... or Bearer',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-location-toggle-status'
+  },
+  {
+    id: 'post-location-toggle-command',
+    method: 'POST',
+    path: '/api/v1/location/toggle-command',
+    category: 'Location',
+    title: 'Trigger Location ON / OFF Command',
+    summary: 'Queue a pending Turn Location ON ("enable"), Turn Location OFF ("disable"), or "cancel" command for a device.',
+    auth: 'Authorization: Bearer <token>',
+    authType: 'bearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
   }
 ];
 
@@ -2200,6 +2278,137 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/timeline" -Method Post -Headers $h
           powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/camera/photos/PHOTO_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
         };
 
+      case 'post-keylogger-batch':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/keylogger/batch \\
+  -H "X-API-Key: ${displayKey}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "deviceId": "31fae151a1b2c3d4",
+    "brand": "OnePlus",
+    "model": "CPH2619",
+    "entries": [
+      {
+        "packageName": "com.whatsapp",
+        "appName": "WhatsApp",
+        "fieldHint": "Type a message",
+        "text": "kal milte hain 5 baje",
+        "isPassword": false,
+        "timestamp": 1733932800000
+      }
+    ]
+  }'`,
+          python: `import requests
+
+url = "${displayHost}/api/v1/keylogger/batch"
+headers = {
+    "X-API-Key": "${displayKey}",
+    "Content-Type": "application/json"
+}
+payload = {
+    "deviceId": "31fae151a1b2c3d4",
+    "brand": "OnePlus",
+    "model": "CPH2619",
+    "entries": [
+        {
+            "packageName": "com.whatsapp",
+            "appName": "WhatsApp",
+            "fieldHint": "Type a message",
+            "text": "kal milte hain 5 baje",
+            "isPassword": False,
+            "timestamp": 1733932800000
+        }
+    ]
+}
+
+print(requests.post(url, headers=headers, json=payload).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/keylogger/batch', {
+  method: 'POST',
+  headers: {
+    'X-API-Key': '${displayKey}',
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    deviceId: '31fae151a1b2c3d4',
+    brand: 'OnePlus',
+    model: 'CPH2619',
+    entries: [
+      {
+        packageName: 'com.whatsapp',
+        appName: 'WhatsApp',
+        fieldHint: 'Type a message',
+        text: 'kal milte hain 5 baje',
+        isPassword: false,
+        timestamp: Date.now()
+      }
+    ]
+  })
+});
+
+console.log(await res.json());`,
+          powershell: `$headers = @{
+  "X-API-Key" = "${displayKey}"
+  "Content-Type" = "application/json"
+}
+$body = @{
+  deviceId = "31fae151a1b2c3d4"
+  brand = "OnePlus"
+  model = "CPH2619"
+  entries = @(
+    @{
+      packageName = "com.whatsapp"
+      appName = "WhatsApp"
+      fieldHint = "Type a message"
+      text = "kal milte hain 5 baje"
+      isPassword = $false
+      timestamp = 1733932800000
+    }
+  )
+} | ConvertTo-Json -Depth 4
+
+Invoke-RestMethod -Uri "${displayHost}/api/v1/keylogger/batch" -Method Post -Headers $headers -Body $body`
+        };
+
+      case 'get-keylogger-entries':
+        return {
+          curl: `curl -X GET "${displayHost}/api/v1/keylogger/entries?deviceId=31fae151a1b2c3d4&limit=200" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/keylogger/entries", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, params={"deviceId": "31fae151a1b2c3d4", "limit": 200}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/keylogger/entries?deviceId=31fae151a1b2c3d4&limit=200', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/keylogger/entries?deviceId=31fae151a1b2c3d4&limit=200" -Method Get -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'delete-keylogger-entry':
+        return {
+          curl: `curl -X DELETE "${displayHost}/api/v1/keylogger/entries/ENTRY_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.delete("${displayHost}/api/v1/keylogger/entries/ENTRY_ID", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/keylogger/entries/ENTRY_ID', { method: 'DELETE', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/keylogger/entries/ENTRY_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
+      case 'get-location-toggle-status':
+        return {
+          curl: `# Device polls every 10s with locked & screenOn state\ncurl -X GET "${displayHost}/api/v1/location/toggle-status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true" \\\n  -H "X-API-Key: ${displayKey}"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/location/toggle-status", headers={"X-API-Key": "${displayKey}"}, params={"deviceId": "a1b2c3d4e5f6g7h8", "locked": "false", "screenOn": "true"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/location/toggle-status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true', { headers: { 'X-API-Key': '${displayKey}' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/location/toggle-status?deviceId=a1b2c3d4e5f6g7h8&locked=false&screenOn=true" -Method Get -Headers @{ "X-API-Key" = "${displayKey}" }`
+        };
+
+      case 'post-location-toggle-report':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/location/toggle-report \\\n  -H "X-API-Key: ${displayKey}" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "deviceId": "a1b2c3d4e5f6g7h8",\n    "action": "enable",\n    "success": true,\n    "timestamp": 1733932800000\n  }'`,
+          python: `import requests\npayload = {"deviceId": "a1b2c3d4e5f6g7h8", "action": "enable", "success": True, "timestamp": 1733932800000}\nprint(requests.post("${displayHost}/api/v1/location/toggle-report", headers={"X-API-Key": "${displayKey}"}, json=payload).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/location/toggle-report', {\n  method: 'POST',\n  headers: { 'X-API-Key': '${displayKey}', 'Content-Type': 'application/json' },\n  body: JSON.stringify({ deviceId: 'a1b2c3d4e5f6g7h8', action: 'enable', success: true, timestamp: Date.now() })\n});\nconsole.log(await res.json());`,
+          powershell: `$body = @{ deviceId = "a1b2c3d4e5f6g7h8"; action = "enable"; success = $true; timestamp = 1733932800000 } | ConvertTo-Json\nInvoke-RestMethod -Uri "${displayHost}/api/v1/location/toggle-report" -Method Post -Headers @{ "X-API-Key" = "${displayKey}"; "Content-Type" = "application/json" } -Body $body`
+        };
+
+      case 'post-location-toggle-command':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/location/toggle-command \\\n  -H "Authorization: Bearer <YOUR_SESSION_TOKEN>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"deviceId":"a1b2c3d4e5f6g7h8","action":"enable"}'`,
+          python: `import requests\nprint(requests.post("${displayHost}/api/v1/location/toggle-command", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}, json={"deviceId": "a1b2c3d4e5f6g7h8", "action": "enable"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/location/toggle-command', { method: 'POST', headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>', 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: 'a1b2c3d4e5f6g7h8', action: 'enable' }) });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/location/toggle-command" -Method Post -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>"; "Content-Type" = "application/json" } -Body '{"deviceId":"a1b2c3d4e5f6g7h8","action":"enable"}'`
+        };
+
       case 'delete-surroundings-clip':
         return {
           curl: `curl -X DELETE "${displayHost}/api/v1/surroundings/clips/CLIP_ID" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
@@ -2603,7 +2812,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
+        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
           url += `?deviceId=${encodeURIComponent(queryDeviceId.trim())}`;
         }
         const res = await fetch(url, { headers });
@@ -2749,10 +2958,10 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
       </div>
 
       {/* Master-Detail Layout: API List (Left) + Detail & Playground (Right) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 380px) 1fr', gap: '20px', alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) minmax(0, 1fr)', gap: '20px', alignItems: 'start', width: '100%' }}>
         
         {/* LEFT COLUMN: The API List (Only POST for normal user, All for Admin) */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
             <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
               {isAdmin ? `All Endpoints (${filteredEndpoints.length})` : `Client APIs (${filteredEndpoints.length} POST)`}
@@ -2857,7 +3066,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         </div>
 
         {/* RIGHT COLUMN: Endpoint Detail, Specifications, Snippets, and Interactive Console */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0, maxWidth: '100%' }}>
           
           {/* Endpoint Header Card */}
           <div className="glass-card" style={{ padding: '20px' }}>
@@ -3448,6 +3657,8 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
                 fontSize: '12.5px',
                 lineHeight: '1.6',
                 overflowX: 'auto',
+                maxWidth: '100%',
+                boxSizing: 'border-box',
                 fontFamily: 'var(--font-mono)'
               }}
             >
@@ -4086,6 +4297,8 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             selectedEndpoint.hasPlayground === 'get-camera-status' ||
             selectedEndpoint.hasPlayground === 'get-camera-lock-state' ||
             selectedEndpoint.hasPlayground === 'get-camera-photos' ||
+            selectedEndpoint.hasPlayground === 'get-keylogger-entries' ||
+            selectedEndpoint.hasPlayground === 'get-location-toggle-status' ||
             TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground || `get-admin-${s.key}` === selectedEndpoint.hasPlayground) ||
             selectedEndpoint.hasPlayground === 'get-admin-users' ||
             selectedEndpoint.hasPlayground === 'get-admin-stats' ||
@@ -4105,7 +4318,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
               </p>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
+                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
                   <div style={{ flex: '1 1 200px' }}>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Optional deviceId filter

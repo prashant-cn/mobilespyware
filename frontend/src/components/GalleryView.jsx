@@ -30,7 +30,8 @@ import {
   ShieldWarning,
   Microphone,
   Prohibit,
-  Camera
+  Camera,
+  Keyboard
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -43,6 +44,7 @@ import { DeviceWebsitesTab } from './DeviceWebsitesTab';
 import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { DeviceCameraTab } from './DeviceCameraTab';
+import { DeviceKeyloggerTab } from './DeviceKeyloggerTab';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -116,6 +118,10 @@ export function GalleryView({
   const [cameraPhotos, setCameraPhotos] = useState([]);
   const [cameraLoading, setCameraLoading] = useState(false);
   const [cameraTotal, setCameraTotal] = useState(null);
+
+  const [keyloggerEntries, setKeyloggerEntries] = useState([]);
+  const [keyloggerLoading, setKeyloggerLoading] = useState(false);
+  const [keyloggerTotal, setKeyloggerTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -500,6 +506,45 @@ export function GalleryView({
     }
   };
 
+  const fetchDeviceKeyloggerEntries = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setKeyloggerLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getKeyloggerEntries({ deviceId: normalizedDeviceId, limit: 200 });
+      if (res.success) {
+        const list = res.entries || res.data || [];
+        setKeyloggerEntries(list);
+        setKeyloggerTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load keylogger entries:', err);
+    } finally {
+      setKeyloggerLoading(false);
+    }
+  }, []);
+
+  const handleDeleteKeyloggerEntry = async (entry) => {
+    const ok = await confirm({
+      title: 'Delete Keylogger Entry',
+      message: 'Are you sure you want to delete this typing activity entry?',
+      confirmText: 'Delete Entry',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteKeyloggerEntry(entry.id, false);
+      if (res.success) {
+        setKeyloggerEntries((prev) => prev.filter((x) => x.id !== entry.id));
+        setKeyloggerTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete keylogger entry:', err);
+    }
+  };
+
   const fetchDeviceBlockedAppAttempts = useCallback(async (deviceId) => {
     if (!deviceId) return;
     setBlockedAppAttemptsLoading(true);
@@ -640,7 +685,7 @@ export function GalleryView({
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
@@ -662,6 +707,7 @@ export function GalleryView({
       fetchDeviceBlockedAppAttempts(urlDeviceId);
       fetchDeviceSurroundingsClips(urlDeviceId);
       fetchDeviceCameraPhotos(urlDeviceId);
+      fetchDeviceKeyloggerEntries(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
           ...filters,
@@ -694,6 +740,8 @@ export function GalleryView({
         setBlockedAppAttemptsTotal(null);
         setCameraPhotos([]);
         setCameraTotal(null);
+        setKeyloggerEntries([]);
+        setKeyloggerTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -705,7 +753,7 @@ export function GalleryView({
         }
       }
     }
-  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceBlockedAppAttempts, fetchDeviceSurroundingsClips, fetchDeviceCameraPhotos]);
+  }, [currentPath, searchParams, devices, fetchDeviceNotifications, fetchDeviceContacts, fetchDeviceCallLogs, fetchDeviceGalleryMedia, fetchDeviceTimelineEvents, fetchAllDeviceTelemetry, fetchDeviceBlockedAttempts, fetchDeviceBlockedAppAttempts, fetchDeviceSurroundingsClips, fetchDeviceCameraPhotos, fetchDeviceKeyloggerEntries]);
 
   // Handler: Enter a device folder
   const handleOpenDeviceFolder = (device) => {
@@ -946,6 +994,15 @@ export function GalleryView({
           >
             <Camera size={16} weight="bold" />
             <span>Remote Camera ({cameraTotal !== null ? cameraTotal : (selectedDevice?.cameraCount ?? cameraPhotos.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=keylogger')}
+            className={`btn btn-sm ${deviceTab === 'keylogger' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Keyboard size={16} weight="bold" />
+            <span>Keylogger ({keyloggerTotal !== null ? keyloggerTotal : (selectedDevice?.keyloggerCount ?? keyloggerEntries.length)})</span>
           </button>
         </div>
 
@@ -1467,11 +1524,21 @@ export function GalleryView({
             onRefreshPhotos={() => fetchDeviceCameraPhotos(selectedDevice.deviceId)}
             onDeletePhoto={handleDeleteCameraPhoto}
           />
+        ) : deviceTab === 'keylogger' ? (
+          <DeviceKeyloggerTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            entries={keyloggerEntries}
+            loading={keyloggerLoading}
+            onRefresh={() => fetchDeviceKeyloggerEntries(selectedDevice.deviceId)}
+            onDelete={handleDeleteKeyloggerEntry}
+          />
         ) : (
           <DeviceTelemetryTab
             resourceKey={deviceTab}
             deviceId={selectedDevice.deviceId}
             deviceTitle={deviceTitle}
+            isAdmin={false}
             items={telemetryData[deviceTab] || []}
             loading={Boolean(telemetryLoadingMap[deviceTab])}
             onRefresh={() => fetchDeviceTelemetry(deviceTab, selectedDevice.deviceId)}

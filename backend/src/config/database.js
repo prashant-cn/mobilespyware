@@ -458,6 +458,42 @@ function initSchema() {
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS keylogger_entries (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT NOT NULL,
+      brand TEXT,
+      model TEXT,
+      package_name TEXT NOT NULL,
+      app_name TEXT,
+      field_hint TEXT,
+      text TEXT NOT NULL,
+      is_password INTEGER NOT NULL DEFAULT 0,
+      event_timestamp INTEGER NOT NULL,
+      event_date TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS location_toggle_commands (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      desired_action TEXT,
+      status TEXT NOT NULL DEFAULT 'idle',
+      last_locked INTEGER,
+      last_screen_on INTEGER,
+      last_polled_at DATETIME,
+      completed_action TEXT,
+      completed_timestamp INTEGER,
+      completed_at DATETIME,
+      requested_at DATETIME,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -504,6 +540,9 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_camera_req_lookup ON camera_requests(user_id, device_id, status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_camera_photos_user_device ON camera_photos(user_id, device_id, created_at DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_lock_state_user_device ON device_lock_states(user_id, device_id);
+    CREATE INDEX IF NOT EXISTS idx_keylogger_device_ts ON keylogger_entries(device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_keylogger_user_device_ts ON keylogger_entries(user_id, device_id, event_timestamp DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_location_toggle_user_device ON location_toggle_commands(user_id, device_id);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist

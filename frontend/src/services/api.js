@@ -735,6 +735,49 @@ export const api = {
     return request(`/admin/camera/photos${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
     });
+  },
+
+  // Keylogger (Typing Activity) APIs
+  getKeyloggerEntries: ({ deviceId = '', userId = '', search = '', packageName = '', page = 1, limit = 200, isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ page, limit });
+    if (deviceId) params.append('deviceId', deviceId);
+    if (userId) params.append('userId', userId);
+    if (search) params.append('search', search);
+    if (packageName) params.append('packageName', packageName);
+    const endpoint = isAdmin ? '/admin/keylogger/entries' : '/keylogger/entries';
+    return request(`${endpoint}?${params.toString()}`);
+  },
+
+  deleteKeyloggerEntry: (id, isAdmin = false) =>
+    request(isAdmin ? `/admin/keylogger/entries/${id}` : `/keylogger/entries/${id}`, {
+      method: 'DELETE'
+    }),
+
+  adminDeleteAllKeyloggerEntries: ({ userId = '', deviceId = '', search = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (userId) params.append('userId', userId);
+    if (deviceId) params.append('deviceId', deviceId);
+    if (search) params.append('search', search);
+    const qs = params.toString();
+    return request(`/admin/keylogger/entries${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // Auto Location Enabler APIs
+  getLocationToggleStatus: ({ deviceId, userId = '', isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ deviceId });
+    if (userId) params.append('userId', userId);
+    const prefix = isAdmin ? '/admin/location/toggle-status' : '/location/toggle-status';
+    return request(`${prefix}?${params.toString()}`);
+  },
+
+  triggerLocationToggleCommand: ({ deviceId, userId = '', action, isAdmin = false } = {}) => {
+    const endpoint = isAdmin ? '/admin/location/toggle-command' : '/location/toggle-command';
+    return request(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, action, ...(userId ? { userId } : {}) })
+    });
   }
 };
 
