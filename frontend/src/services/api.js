@@ -93,10 +93,24 @@ export const api = {
   // API Keys
   getApiKeys: () => request('/keys'),
 
-  createApiKey: (name) =>
+  createApiKey: (name, pairingCode = '') =>
     request('/keys', {
       method: 'POST',
-      body: JSON.stringify({ name })
+      body: JSON.stringify({
+        name,
+        ...(pairingCode && pairingCode.trim() ? { pairingCode: pairingCode.trim() } : {})
+      })
+    }),
+
+  updateApiKeyPairingCode: (id, pairingCode) =>
+    request(`/keys/${id}/pairing-code`, {
+      method: 'PUT',
+      body: JSON.stringify({ pairingCode })
+    }),
+
+  regenerateApiKeyPairingCode: (id) =>
+    request(`/keys/${id}/regenerate-pairing-code`, {
+      method: 'POST'
     }),
 
   revokeApiKey: (id) =>
@@ -154,9 +168,19 @@ export const api = {
     return request(`/admin/devices${qs ? `?${qs}` : ''}`);
   },
 
+  adminDeleteUserDevice: (userId, deviceId) =>
+    request(`/admin/users/${encodeURIComponent(userId)}/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE'
+    }),
+
   adminGetAllApiKeys: () => request('/admin/keys'),
 
   adminGetUserApiKeys: (userId) => request(`/admin/users/${userId}/keys`),
+
+  adminRevokeAllUserApiKeys: (userId) =>
+    request(`/admin/users/${userId}/keys`, {
+      method: 'DELETE'
+    }),
 
   adminRevokeApiKey: (id) =>
     request(`/admin/keys/${id}`, {
@@ -428,6 +452,12 @@ export const api = {
 
   // Secret Code & Pairing API
   getSecretCode: () => request('/keys/secret-code'),
+
+  updateSecretCode: (secretCode) =>
+    request('/keys/secret-code', {
+      method: 'PUT',
+      body: JSON.stringify({ secretCode })
+    }),
 
   regenerateSecretCode: () =>
     request('/keys/regenerate-secret', {

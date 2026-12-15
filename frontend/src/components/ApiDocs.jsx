@@ -175,6 +175,19 @@ const TELEMETRY_DOCS_SPECS = [
 const API_ENDPOINTS = [
   // 1. POST Endpoints (Available to BOTH Normal Users and Super Admin)
   {
+    id: 'post-exchange-secret',
+    method: 'POST',
+    path: '/api/v1/auth/exchange-secret',
+    category: 'Authentication',
+    title: 'Get API Key (Email & 8-Digit Code)',
+    summary: 'Step 1: Send email and 8-character alphanumeric pairing/secret code to receive the paired active API key. Use that returned apiKey in X-API-Key on all subsequent requests.',
+    auth: 'None (Public with rate limit)',
+    authType: 'public',
+    contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: 'exchange-secret'
+  },
+  {
     id: 'post-screenshot-upload',
     method: 'POST',
     path: '/api/v1/screenshots/upload',
@@ -199,19 +212,6 @@ const API_ENDPOINTS = [
     contentType: 'application/json',
     badgeClass: 'badge-emerald',
     hasPlayground: 'notification'
-  },
-  {
-    id: 'post-exchange-secret',
-    method: 'POST',
-    path: '/api/v1/auth/exchange-secret',
-    category: 'Authentication',
-    title: 'Exchange Secret Code for API Key',
-    summary: 'Submit account email and unique secret pairing code to claim and retrieve the active API Key.',
-    auth: 'None (Public with rate limit)',
-    authType: 'public',
-    contentType: 'application/json',
-    badgeClass: 'badge-emerald',
-    hasPlayground: 'exchange-secret'
   },
   {
     id: 'post-contacts',
@@ -1069,6 +1069,9 @@ export function ApiDocs({ apiKeys, preselectedKey, onScreenshotUploaded }) {
         clientName: testClientName
       });
       setExchangeResult(res);
+      if (res?.data?.apiKey) {
+        setSelectedKey(res.data.apiKey);
+      }
     } catch (err) {
       setExchangeError(err.message || 'Failed to exchange secret code');
     } finally {
@@ -1308,22 +1311,22 @@ Write-Host "Notification recorded: $($response.data.id)"`
 
       case 'post-exchange-secret':
         return {
-          curl: `# Exchange Account Email & Secret Code for an API Key
+          curl: `# Exchange Account Email & 8-Char Alphanumeric Pairing Code for an Active API Key
 curl -X POST ${displayHost}/api/v1/auth/exchange-secret \\
   -H "Content-Type: application/json" \\
   -d '{
     "email": "user@example.com",
-    "secretCode": "sec_8f2b4c19d3e70a1f5e8b2c4d",
+    "secretCode": "A7B9K2M4",
     "clientName": "Companion Device"
   }'`,
 
-          python: `# Exchange Account Email & Secret Code using Python
+          python: `# Exchange Account Email & 8-Char Pairing Code using Python
 import requests
 
 url = "${displayHost}/api/v1/auth/exchange-secret"
 payload = {
     "email": "user@example.com",
-    "secretCode": "sec_8f2b4c19d3e70a1f5e8b2c4d",
+    "secretCode": "A7B9K2M4",
     "clientName": "Python Client"
 }
 
@@ -1331,13 +1334,13 @@ response = requests.post(url, json=payload)
 data = response.json()
 print("Retrieved API Key:", data["data"]["apiKey"])`,
 
-          node: `// Exchange Account Email & Secret Code using Node.js
+          node: `// Exchange Account Email & 8-Char Pairing Code using Node.js
 const response = await fetch('${displayHost}/api/v1/auth/exchange-secret', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
     email: 'user@example.com',
-    secretCode: 'sec_8f2b4c19d3e70a1f5e8b2c4d',
+    secretCode: 'A7B9K2M4',
     clientName: 'Companion App'
   })
 });
@@ -1345,10 +1348,10 @@ const response = await fetch('${displayHost}/api/v1/auth/exchange-secret', {
 const data = await response.json();
 console.log('Retrieved API Key:', data.data.apiKey);`,
 
-          powershell: `# Exchange Account Email & Secret Code using PowerShell
+          powershell: `# Exchange Account Email & 8-Char Pairing Code using PowerShell
 $body = @{
   email = "user@example.com"
-  secretCode = "sec_8f2b4c19d3e70a1f5e8b2c4d"
+  secretCode = "A7B9K2M4"
   clientName = "PowerShell Script"
 } | ConvertTo-Json
 
@@ -2868,8 +2871,8 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
           </div>
           <p style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
             {isAdmin
-              ? 'Complete platform developer catalog for all /api/v1/* ingestion, query, deletion, and administrative endpoints.'
-              : 'Interactive developer documentation for uploading device screenshots and transmitting raw notification strings via authenticated POST endpoints.'}
+              ? 'Complete KiddoCare family safety & companion device API catalog across all /api/v1/* endpoints.'
+              : 'KiddoCare companion app integration docs — pair a child device via email + 8-digit code, then pass X-API-Key on all subsequent POST uploads.'}
           </p>
         </div>
 
@@ -2899,6 +2902,42 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             />
           )}
         </div>
+      </div>
+
+      {/* App Authentication Workflow Banner */}
+      <div
+        className="glass-card"
+        style={{
+          padding: '12px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px',
+          background: 'rgba(14, 165, 233, 0.08)',
+          border: '1px solid rgba(56, 189, 248, 0.3)'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12.5px' }}>
+          <span className="badge badge-cyan" style={{ fontWeight: 700 }}>App Pairing Flow</span>
+          <span>
+            <strong>1.</strong> POST <code>/api/v1/auth/exchange-secret</code> with <code>email</code> + 8-char <code>secretCode</code> &rarr; receive <code>apiKey</code>.{' '}
+            <strong>2.</strong> Pass <code>X-API-Key: &lt;apiKey&gt;</code> on all other app/device requests.
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setCategoryFilter('All');
+            setSearchQuery('');
+            setSelectedEndpointId('post-exchange-secret');
+          }}
+          className="btn btn-primary btn-sm"
+          style={{ fontSize: '12px' }}
+        >
+          <Key size={14} weight="bold" />
+          <span>Open Email + 8-Digit Code API</span>
+        </button>
       </div>
 
       {/* Filter and Search Bar */}
@@ -3250,7 +3289,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
                     <td style={{ padding: '9px 8px' }}>Body (JSON)</td>
                     <td style={{ padding: '9px 8px' }}>String</td>
                     <td style={{ padding: '9px 8px' }}><span className="badge badge-emerald">Required</span></td>
-                    <td style={{ padding: '9px 8px' }}>Unique Account Secret Code displayed on your admin panel (e.g. <code>sec_8f2b4c...</code>). Also accepts <code>secret_code</code>.</td>
+                    <td style={{ padding: '9px 8px' }}>8-character alphanumeric Account Secret Code or distinct API Key pairing code (e.g. <code>A7B9K2M4</code>). Also accepts <code>secret_code</code>, <code>secureCode</code>, and <code>pairingCode</code>.</td>
                   </tr>
                   <tr>
                     <td style={{ padding: '9px 8px', fontFamily: 'var(--font-mono)' }}>clientName</td>
@@ -3923,7 +3962,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
                       required
                       value={testExchangeCode}
                       onChange={(e) => setTestExchangeCode(e.target.value)}
-                      placeholder="sec_..."
+                      placeholder="A7B9K2M4"
                       style={{ width: '100%', fontFamily: 'var(--font-mono)' }}
                     />
                   </div>
@@ -3958,7 +3997,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
                 <div style={{ marginTop: '16px', padding: '14px', background: 'var(--emerald-bg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--emerald-border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--emerald)', fontWeight: 600, fontSize: '13px', marginBottom: '8px' }}>
                     <CheckCircle size={18} weight="fill" />
-                    <span>200 OK — API Key claimed successfully! Frontend client can now save and use this key.</span>
+                    <span>200 OK — Active API Key retrieved &amp; selected for docs! Pass it as X-API-Key in all other requests.</span>
                   </div>
                   <pre style={{ margin: '0', padding: '12px', background: '#0f172a', borderRadius: 'var(--radius-sm)', color: '#38bdf8', fontSize: '12px', overflowX: 'auto', fontFamily: 'var(--font-mono)' }}>
                     {JSON.stringify(exchangeResult, null, 2)}

@@ -23,6 +23,7 @@ class StatsController {
         data: {
           totalCount: stats.totalCount,
           totalBytes: stats.totalBytes,
+          storageBreakdown: stats.storageBreakdown || null,
           storageFormatted: formatBytes(stats.totalBytes),
           todayCount: stats.todayCount,
           weekCount: stats.weekCount,

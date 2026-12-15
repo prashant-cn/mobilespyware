@@ -5,7 +5,6 @@ import {
   Key,
   TerminalWindow,
   SignOut,
-  Camera,
   ShieldCheck,
   UsersThree,
   DeviceMobile,
@@ -37,13 +36,13 @@ export function Sidebar({ activeTab, onSelectTab }) {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="brand-icon-box" style={{ background: isAdmin ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : undefined }}>
-          {isAdmin ? <ShieldCheck size={20} weight="bold" /> : <Camera size={18} weight="bold" />}
+        <div className="brand-icon-box" style={{ background: isAdmin ? 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)' : 'linear-gradient(135deg, #2563eb 0%, #0284c7 100%)' }}>
+          <ShieldCheck size={20} weight="fill" />
         </div>
         <div>
-          <div className="brand-title">{isAdmin ? 'ShotVault Admin' : 'ShotVault'}</div>
+          <div className="brand-title">{isAdmin ? 'KiddoCare Admin' : 'KiddoCare'}</div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            {isAdmin ? 'Monitoring & Management' : 'Screenshot Cloud'}
+            {isAdmin ? 'Family Safety Console' : 'Parenting & Family Care'}
           </span>
         </div>
       </div>
@@ -89,7 +88,7 @@ export function Sidebar({ activeTab, onSelectTab }) {
           </div>
           <div>
             <div className="user-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>{user?.name || 'Developer'}</span>
+              <span>{user?.name || 'Parent'}</span>
               {isAdmin && (
                 <span style={{ fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px', background: 'rgba(234, 88, 12, 0.15)', color: '#ea580c', letterSpacing: '0.04em' }}>
                   ADMIN

@@ -1,8 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const StatsController = require('../controllers/statsController');
-const { authMiddleware } = require('../middlewares/authMiddleware');
+const apiKeyOrAuthMiddleware = require('../middlewares/apiKeyOrAuth');
 
-router.get('/overview', authMiddleware, StatsController.getOverview);
+router.get('/overview', apiKeyOrAuthMiddleware, StatsController.getOverview);
 
 module.exports = router;

@@ -5,6 +5,7 @@ function formatApiKey(apiKey, rawKey = null) {
     id: apiKey.id,
     name: apiKey.name,
     prefix: apiKey.key_prefix,
+    pairingCode: apiKey.pairing_code || null,
     isActive: Boolean(apiKey.is_active),
     lastUsedAt: apiKey.last_used_at,
     createdAt: apiKey.created_at

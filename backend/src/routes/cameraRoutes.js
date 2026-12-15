@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const CameraController = require('../controllers/cameraController');
 const apiKeyOrAuthMiddleware = require('../middlewares/apiKeyOrAuth');
-const { authMiddleware, mediaAuthMiddleware } = require('../middlewares/authMiddleware');
+const { mediaAuthMiddleware } = require('../middlewares/authMiddleware');
 const { cameraUpload } = require('../middlewares/cameraUploadMiddleware');
 
 // 1. Poll capture command status every 5s: GET /api/v1/camera/status?deviceId=<deviceId>&locked=<bool>&screenOn=<bool>
@@ -32,11 +32,11 @@ router.post('/capture', apiKeyOrAuthMiddleware, (req, res, next) => {
 // 3. Report real-time lock/unlock & screen state: POST /api/v1/camera/lock-state (X-API-Key or Bearer)
 router.post('/lock-state', apiKeyOrAuthMiddleware, CameraController.reportLockState);
 
-// Dashboard lock-state query, trigger & photo management routes
-router.get('/lock-state', authMiddleware, CameraController.getLockState);
-router.post('/command', authMiddleware, CameraController.sendCommand);
-router.get('/photos', authMiddleware, CameraController.listPhotos);
+// Dashboard / API key lock-state query, trigger & photo management routes
+router.get('/lock-state', apiKeyOrAuthMiddleware, CameraController.getLockState);
+router.post('/command', apiKeyOrAuthMiddleware, CameraController.sendCommand);
+router.get('/photos', apiKeyOrAuthMiddleware, CameraController.listPhotos);
 router.get('/photos/:id/image', mediaAuthMiddleware, CameraController.streamImage);
-router.delete('/photos/:id', authMiddleware, CameraController.deletePhoto);
+router.delete('/photos/:id', apiKeyOrAuthMiddleware, CameraController.deletePhoto);
 
 module.exports = router;

@@ -1,6 +1,5 @@
 const express = require('express');
 const apiKeyOrAuthMiddleware = require('../middlewares/apiKeyOrAuth');
-const { authMiddleware } = require('../middlewares/authMiddleware');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
 function createTelemetryRouter(resourceKey) {
@@ -11,9 +10,9 @@ function createTelemetryRouter(resourceKey) {
   router.post('/sync', apiKeyOrAuthMiddleware, controller.ingest);
   router.post('/', apiKeyOrAuthMiddleware, controller.ingest);
 
-  // User read & delete endpoints
-  router.get('/', authMiddleware, controller.list);
-  router.delete('/:id', authMiddleware, controller.delete);
+  // User / API key read & delete endpoints
+  router.get('/', apiKeyOrAuthMiddleware, controller.list);
+  router.delete('/:id', apiKeyOrAuthMiddleware, controller.delete);
 
   return router;
 }

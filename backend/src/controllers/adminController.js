@@ -4,7 +4,14 @@ const Screenshot = require('../models/Screenshot');
 const User = require('../models/User');
 const ApiKey = require('../models/ApiKey');
 const { formatScreenshotList, formatBytes } = require('../views/screenshotView');
-const { uploadDir, sanitizeFolder, unlinkScreenshotFile } = require('../utils/fileHelper');
+const {
+  uploadDir,
+  sanitizeFolder,
+  unlinkScreenshotFile,
+  unlinkGalleryFile,
+  unlinkSurroundingsFile,
+  unlinkCameraFile
+} = require('../utils/fileHelper');
 
 function getBaseUrl(req) {
   const protocol = req.protocol || 'http';
@@ -52,9 +59,9 @@ class AdminController {
         deviceCount: u.device_count || 0,
         totalBytes: u.total_bytes || 0,
         totalBytesFormatted: formatBytes(u.total_bytes || 0),
+        storageBreakdown: u.storageBreakdown || null,
         apiKeyCount: u.api_key_count || 0,
         lastUploadAt: u.last_upload_at || null,
-        secretCode: u.secret_code,
         lastSecretExchangeAt: u.last_secret_exchange_at || null
       }));
 
@@ -104,13 +111,71 @@ class AdminController {
   }
 
   /**
+   * DELETE /api/v1/admin/users/:userId/devices/:deviceId (or DELETE /api/v1/admin/devices)
+   * Super Admin permanent deletion of a user's device and all captures, telemetry, rules & files on disk
+   */
+  static async deleteUserDevice(req, res) {
+    try {
+      const userId = (req.params.userId || req.query.userId || req.body?.userId || '').trim();
+      const deviceId = (req.params.deviceId || req.query.deviceId || req.body?.deviceId || '').trim();
+
+      if (!userId || !deviceId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Both userId and deviceId are required.'
+        });
+      }
+
+      const targetUser = User.findById(userId);
+      if (!targetUser) {
+        return res.status(404).json({ success: false, error: 'User not found.' });
+      }
+
+      const result = Screenshot.adminDeleteDevice({ userId, deviceId });
+
+      for (const f of result.screenshotFiles) unlinkScreenshotFile(f);
+      for (const f of result.galleryFiles) unlinkGalleryFile(f);
+      for (const f of result.surroundingsFiles) unlinkSurroundingsFile(f);
+      for (const f of result.cameraFiles) unlinkCameraFile(f);
+
+      const deviceDir = path.join(
+        uploadDir,
+        sanitizeFolder(String(userId), 'unknown_user'),
+        sanitizeFolder(deviceId, '__unknown__')
+      );
+      if (fs.existsSync(deviceDir)) {
+        try {
+          fs.rmSync(deviceDir, { recursive: true, force: true });
+        } catch (e) {
+          console.warn('[AdminController.deleteUserDevice] Device directory cleanup error:', e.message);
+        }
+      }
+
+      return res.json({
+        success: true,
+        deletedRows: result.deletedRows,
+        message: `Device "${deviceId}" and all ${result.deletedRows} associated record(s) for ${targetUser.name} were deleted.`
+      });
+    } catch (err) {
+      console.error('[AdminController.deleteUserDevice] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to delete user device: ' + err.message
+      });
+    }
+  }
+
+  /**
    * GET /api/v1/admin/users/:userId/keys
    * Returns API keys for a specific user
    */
   static async getUserApiKeys(req, res) {
     try {
       const { userId } = req.params;
-      const keys = ApiKey.findByUserIdAdmin(userId);
+      const keys = ApiKey.findByUserIdAdmin(userId).map(k => ({
+        ...k,
+        pairingCode: k.pairing_code || null
+      }));
       return res.json({
         success: true,
         keys
@@ -161,6 +226,34 @@ class AdminController {
       return res.status(500).json({
         success: false,
         error: 'Failed to revoke API key.'
+      });
+    }
+  }
+
+  /**
+   * DELETE /api/v1/admin/users/:userId/keys
+   * Super Admin permanent revocation of all API keys for a specific user
+   */
+  static async revokeAllUserApiKeys(req, res) {
+    try {
+      const { userId } = req.params;
+      if (!userId) {
+        return res.status(400).json({
+          success: false,
+          error: 'User ID is required.'
+        });
+      }
+      const { revokedCount } = ApiKey.adminRevokeAllByUserId(userId);
+      return res.json({
+        success: true,
+        revokedCount,
+        message: `Revoked ${revokedCount} API key(s) for user.`
+      });
+    } catch (err) {
+      console.error('[AdminController.revokeAllUserApiKeys] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: 'Failed to revoke all user API keys.'
       });
     }
   }

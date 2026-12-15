@@ -38,15 +38,15 @@ function clearFailedAttempts(key) {
 
 function timingSafeStringCompare(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
+  const bufA = Buffer.from(a.toUpperCase());
+  const bufB = Buffer.from(b.toUpperCase());
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function dummySafeCompare(target) {
-  const dummy = Buffer.alloc(32, 'a');
-  const buf = Buffer.from(String(target || ''));
+  const dummy = Buffer.alloc(8, 'A');
+  const buf = Buffer.from(String(target || '').toUpperCase());
   if (buf.length === dummy.length) {
     crypto.timingSafeEqual(buf, dummy);
   }
@@ -113,6 +113,7 @@ class AuthController {
             id: defaultApiKey.id,
             name: defaultApiKey.name,
             prefix: defaultApiKey.key_prefix,
+            pairingCode: defaultApiKey.pairing_code,
             key: rawKey
           }
         }
@@ -215,13 +216,22 @@ class AuthController {
   static async exchangeSecret(req, res) {
     try {
       const email = (req.body.email || '').trim().toLowerCase();
-      const secretCode = (req.body.secretCode || req.body.secret_code || '').trim();
+      const secretCode = (
+        req.body.secretCode ||
+        req.body.secret_code ||
+        req.body.secureCode ||
+        req.body.secure_code ||
+        req.body.pairingCode ||
+        req.body.pairing_code ||
+        req.body.code ||
+        ''
+      ).trim();
       const clientName = (req.body.clientName || req.body.client_name || req.body.deviceName || '').trim();
 
       if (!email || !secretCode) {
         return res.status(400).json({
           success: false,
-          error: 'Both "email" and "secretCode" are required.'
+          error: 'Both "email" and "secretCode" (or "secureCode") are required.'
         });
       }
 
@@ -237,7 +247,7 @@ class AuthController {
 
       // 2. Lookup user by email
       const user = User.findByEmail(email);
-      if (!user || !user.secret_code) {
+      if (!user) {
         recordFailedAttempt(rateLimitKey);
         dummySafeCompare(secretCode);
         return res.status(401).json({
@@ -246,9 +256,55 @@ class AuthController {
         });
       }
 
-      // 3. Timing-safe comparison of secret code
-      const isMatch = timingSafeStringCompare(user.secret_code, secretCode);
-      if (!isMatch) {
+      // 3. First check if submitted 8-char code matches any specific API key pairing_code for this user
+      const userKeys = ApiKey.findAllWithPairingByUserId(user.id);
+      let matchedApiKey = null;
+      for (const k of userKeys) {
+        if (k.pairing_code && timingSafeStringCompare(k.pairing_code, secretCode)) {
+          matchedApiKey = k;
+          break;
+        }
+      }
+
+      if (matchedApiKey) {
+        if (!matchedApiKey.is_active) {
+          recordFailedAttempt(rateLimitKey);
+          return res.status(401).json({
+            success: false,
+            error: 'Invalid email or secret code.'
+          });
+        }
+        if (!matchedApiKey.raw_key) {
+          return res.status(409).json({
+            success: false,
+            error: 'Matched legacy API key does not have a retrievable key value stored. Please create a new API key.'
+          });
+        }
+
+        clearFailedAttempts(rateLimitKey);
+        User.recordSecretExchange(user.id);
+
+        return res.status(200).json({
+          success: true,
+          message: 'Pairing code verified successfully. Store this API key securely to authenticate client requests.',
+          data: {
+            apiKey: matchedApiKey.raw_key,
+            keyId: matchedApiKey.id,
+            keyPrefix: matchedApiKey.key_prefix,
+            keyName: matchedApiKey.name,
+            pairingCode: matchedApiKey.pairing_code,
+            pairedVia: 'api_key',
+            user: {
+              id: user.id,
+              email: user.email,
+              name: user.name
+            }
+          }
+        });
+      }
+
+      // 4. Otherwise check timing-safe comparison against Account Secret Code
+      if (!user.secret_code || !timingSafeStringCompare(user.secret_code, secretCode)) {
         recordFailedAttempt(rateLimitKey);
         return res.status(401).json({
           success: false,
@@ -262,7 +318,7 @@ class AuthController {
       // Record exchange timestamp
       User.recordSecretExchange(user.id);
 
-      // 4. Retrieve or generate active API key
+      // 5. Retrieve or generate active API key
       let apiKeyRecord = ApiKey.findActiveRawKeyByUserId(user.id);
       let rawKey = null;
 
@@ -287,8 +343,12 @@ class AuthController {
         message: 'Secret code verified successfully. Store this API key securely to authenticate client requests.',
         data: {
           apiKey: rawKey,
+          keyId: apiKeyRecord.id,
           keyPrefix: apiKeyRecord.key_prefix,
           keyName: apiKeyRecord.name,
+          pairingCode: apiKeyRecord.pairing_code || null,
+          secretCode: user.secret_code,
+          pairedVia: 'account_secret',
           user: {
             id: user.id,
             email: user.email,

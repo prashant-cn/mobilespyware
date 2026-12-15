@@ -142,7 +142,7 @@ export function App() {
       if (currentPath !== '/login' && currentPath !== '/register') {
         navigate('/login', { replace: true });
       }
-      document.title = currentPath === '/register' ? 'ShotVault - Create Account' : 'ShotVault - Sign In';
+      document.title = currentPath === '/register' ? 'KiddoCare - Create Account' : 'KiddoCare - Sign In';
       return;
     }
 
@@ -242,7 +242,7 @@ export function App() {
   if (authLoading) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-canvas)' }}>
-        <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Loading ShotVault...</div>
+        <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Loading KiddoCare...</div>
       </div>
     );
   }

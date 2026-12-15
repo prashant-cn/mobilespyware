@@ -36,7 +36,7 @@ app.use('/api/v1', apiRoutes);
 // Root route
 app.get('/', (req, res) => {
   res.json({
-    name: 'Screenshots Uploader API',
+    name: 'KiddoCare Family Safety & Parenting API',
     version: '1.0.0',
     documentation: '/api/v1/health',
     uploadEndpoint: 'POST /api/v1/screenshots/upload (Headers: X-API-Key: <your_key>)',

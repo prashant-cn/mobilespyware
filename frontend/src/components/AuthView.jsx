@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Lock, Envelope, User, ArrowRight, WarningCircle } from '@phosphor-icons/react';
+import { ShieldCheck, Lock, Envelope, User, ArrowRight, WarningCircle } from '@phosphor-icons/react';
 import { useAuth } from '../services/AuthContext';
 import { useRouter } from '../services/RouterContext';
 
@@ -37,14 +37,14 @@ export function AuthView() {
       <div style={{ width: '100%', maxWidth: '420px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
         {/* Brand Header */}
         <div style={{ textAlign: 'center' }}>
-          <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-md)', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', marginBottom: '14px', boxShadow: '0 4px 16px var(--accent-glow)' }}>
-            <Camera size={26} weight="bold" />
+          <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-md)', background: 'linear-gradient(135deg, #2563eb 0%, #0284c7 100%)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', marginBottom: '14px', boxShadow: '0 4px 16px var(--accent-glow)' }}>
+            <ShieldCheck size={28} weight="fill" />
           </div>
           <h1 style={{ fontSize: '26px', fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>
-            ShotVault
+            KiddoCare
           </h1>
           <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Developer Screenshot Cloud & Ingestion API
+            Family Digital Safety &amp; Parenting Companion
           </p>
         </div>
 
@@ -90,7 +90,7 @@ export function AuthView() {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Alex Developer"
+                      placeholder="Sarah Parent"
                       style={{ width: '100%', paddingLeft: '36px' }}
                     />
                     <User size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
@@ -108,7 +108,7 @@ export function AuthView() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="alex@example.com"
+                    placeholder="parent@family.com"
                     style={{ width: '100%', paddingLeft: '36px' }}
                   />
                   <Envelope size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
@@ -133,7 +133,7 @@ export function AuthView() {
               </div>
 
               <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: '6px' }} disabled={loading}>
-                <span>{loading ? 'Authenticating...' : (isRegister ? 'Create Account & Get API Key' : 'Sign In to Dashboard')}</span>
+                <span>{loading ? 'Authenticating...' : (isRegister ? 'Create Parent Account' : 'Sign In to KiddoCare')}</span>
                 <span className="btn-icon-pill">
                   <ArrowRight size={12} weight="bold" />
                 </span>

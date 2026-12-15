@@ -34,6 +34,8 @@ function initSchema() {
       name TEXT NOT NULL,
       key_hash TEXT UNIQUE NOT NULL,
       key_prefix TEXT NOT NULL,
+      raw_key TEXT,
+      pairing_code TEXT,
       is_active INTEGER DEFAULT 1,
       last_used_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -587,21 +589,69 @@ function initSchema() {
       db.exec("ALTER TABLE users ADD COLUMN last_secret_exchange_at DATETIME;");
     }
 
-    // Populate any existing users missing secret_code
-    const crypto = require('node:crypto');
-    const usersWithoutSecret = db.prepare("SELECT id FROM users WHERE secret_code IS NULL OR TRIM(secret_code) = ''").all();
-    for (const u of usersWithoutSecret) {
-      const generatedCode = 'sec_' + crypto.randomBytes(14).toString('hex');
-      db.prepare("UPDATE users SET secret_code = ? WHERE id = ?").run(generatedCode, u.id);
+    // Populate or migrate any users missing a valid 8-char alphanumeric secret_code
+    const { generatePairingCode, isValidPairingCode } = require('../utils/keyUtils');
+    const allUsersSecrets = db.prepare("SELECT id, secret_code FROM users").all();
+    const usedAccountCodes = new Set(
+      allUsersSecrets
+        .map(u => u.secret_code)
+        .filter(c => isValidPairingCode(c))
+        .map(c => c.trim().toUpperCase())
+    );
+    for (const u of allUsersSecrets) {
+      if (!isValidPairingCode(u.secret_code)) {
+        let generatedCode = '';
+        do {
+          generatedCode = generatePairingCode();
+        } while (usedAccountCodes.has(generatedCode.toUpperCase()));
+        usedAccountCodes.add(generatedCode.toUpperCase());
+        db.prepare("UPDATE users SET secret_code = ? WHERE id = ?").run(generatedCode, u.id);
+      }
     }
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_secret_code ON users(secret_code);");
 
-    // ApiKeys migration: Ensure raw_key column exists
+    // ApiKeys migration: Ensure raw_key & distinct 8-char pairing_code columns exist
     const apiKeyTableInfo = db.prepare(`PRAGMA table_info(api_keys)`).all();
     const existingApiKeyCols = new Set(apiKeyTableInfo.map(col => col.name));
     if (!existingApiKeyCols.has('raw_key')) {
       db.exec("ALTER TABLE api_keys ADD COLUMN raw_key TEXT;");
     }
+    if (!existingApiKeyCols.has('pairing_code')) {
+      db.exec("ALTER TABLE api_keys ADD COLUMN pairing_code TEXT;");
+    }
+
+    // Backfill missing/invalid pairing_code values ensuring distinct 8-char codes per user
+    const allApiKeys = db.prepare("SELECT id, user_id, pairing_code FROM api_keys").all();
+    const userKeyCodeMap = new Map();
+    for (const k of allApiKeys) {
+      if (!userKeyCodeMap.has(k.user_id)) userKeyCodeMap.set(k.user_id, new Set());
+      if (isValidPairingCode(k.pairing_code)) {
+        const upper = k.pairing_code.trim().toUpperCase();
+        if (!userKeyCodeMap.get(k.user_id).has(upper)) {
+          userKeyCodeMap.get(k.user_id).add(upper);
+        } else {
+          // Resolve any collision for the same user
+          let replacement = '';
+          do {
+            replacement = generatePairingCode();
+          } while (userKeyCodeMap.get(k.user_id).has(replacement.toUpperCase()));
+          userKeyCodeMap.get(k.user_id).add(replacement.toUpperCase());
+          db.prepare("UPDATE api_keys SET pairing_code = ? WHERE id = ?").run(replacement, k.id);
+        }
+      }
+    }
+    for (const k of allApiKeys) {
+      if (!isValidPairingCode(k.pairing_code)) {
+        const setForUser = userKeyCodeMap.get(k.user_id);
+        let generatedKeyCode = '';
+        do {
+          generatedKeyCode = generatePairingCode();
+        } while (setForUser.has(generatedKeyCode.toUpperCase()));
+        setForUser.add(generatedKeyCode.toUpperCase());
+        db.prepare("UPDATE api_keys SET pairing_code = ? WHERE id = ?").run(generatedKeyCode, k.id);
+      }
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_user_pairing_code ON api_keys(user_id, pairing_code COLLATE NOCASE);");
 
     // Contacts duplicacy migration: normalized_phone + deduplicate existing rows
     const contactCols = new Set(db.prepare(`PRAGMA table_info(contacts)`).all().map(c => c.name));

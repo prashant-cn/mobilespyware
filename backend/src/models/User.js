@@ -1,11 +1,22 @@
 const crypto = require('node:crypto');
 const db = require('../config/database');
+const { generatePairingCode, isValidPairingCode } = require('../utils/keyUtils');
+const { getStorageBreakdownByUser, emptyBucket } = require('../utils/storageStats');
 
 class User {
+  static generateUniqueSecretCode() {
+    for (let i = 0; i < 20; i++) {
+      const candidate = generatePairingCode();
+      const existing = db.prepare(`SELECT id FROM users WHERE LOWER(secret_code) = LOWER(?)`).get(candidate);
+      if (!existing) return candidate;
+    }
+    return generatePairingCode();
+  }
+
   static create({ email, passwordHash, name, role = 'user' }) {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
-    const secretCode = 'sec_' + crypto.randomBytes(14).toString('hex');
+    const secretCode = this.generateUniqueSecretCode();
     const stmt = db.prepare(`
       INSERT INTO users (id, email, password_hash, name, role, secret_code, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -41,14 +52,39 @@ class User {
     const stmt = db.prepare(`
       SELECT id, email, name, COALESCE(role, 'user') as role, secret_code, last_secret_exchange_at, created_at, updated_at
       FROM users
-      WHERE secret_code = ?
+      WHERE LOWER(secret_code) = LOWER(?)
     `);
     const row = stmt.get(secretCode.trim());
     return row || null;
   }
 
+  static updateSecretCode(id, newCode) {
+    const normalized = (newCode || '').trim();
+    if (!isValidPairingCode(normalized)) {
+      const err = new Error('Secret code must be exactly 8 alphanumeric characters (A-Z, a-z, 0-9).');
+      err.code = 'INVALID_SECRET_CODE';
+      throw err;
+    }
+    const existing = db.prepare(`SELECT id FROM users WHERE LOWER(secret_code) = LOWER(?) AND id != ?`).get(normalized, id);
+    if (existing) {
+      const err = new Error('This 8-character secret code is already in use. Please choose another one.');
+      err.code = 'DUPLICATE_SECRET_CODE';
+      throw err;
+    }
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      UPDATE users SET secret_code = ?, updated_at = ? WHERE id = ?
+    `);
+    stmt.run(normalized, now, id);
+    return normalized;
+  }
+
   static regenerateSecretCode(id) {
-    const newCode = 'sec_' + crypto.randomBytes(14).toString('hex');
+    const current = this.findById(id);
+    let newCode = this.generateUniqueSecretCode();
+    if (current && current.secret_code && newCode.toUpperCase() === current.secret_code.toUpperCase()) {
+      newCode = this.generateUniqueSecretCode();
+    }
     const now = new Date().toISOString();
     const stmt = db.prepare(`
       UPDATE users SET secret_code = ?, updated_at = ? WHERE id = ?
@@ -66,27 +102,71 @@ class User {
   }
 
   static listAll() {
-    const stmt = db.prepare(`
+    const users = db.prepare(`
       SELECT
-        u.id,
-        u.email,
-        u.name,
-        COALESCE(u.role, 'user') as role,
-        u.secret_code,
-        u.last_secret_exchange_at,
-        u.created_at,
-        COUNT(DISTINCT s.id) as screenshot_count,
-        COALESCE(SUM(s.size_bytes), 0) as total_bytes,
-        COUNT(DISTINCT k.id) as api_key_count,
-        COUNT(DISTINCT CASE WHEN s.id IS NOT NULL THEN COALESCE(NULLIF(TRIM(s.device_id), ''), '__unknown__') END) as device_count,
-        MAX(s.created_at) as last_upload_at
-      FROM users u
-      LEFT JOIN screenshots s ON s.user_id = u.id
-      LEFT JOIN api_keys k ON k.user_id = u.id AND k.is_active = 1
-      GROUP BY u.id
-      ORDER BY u.created_at DESC
-    `);
-    return stmt.all();
+        id,
+        email,
+        name,
+        COALESCE(role, 'user') as role,
+        secret_code,
+        last_secret_exchange_at,
+        created_at
+      FROM users
+      ORDER BY created_at DESC
+    `).all();
+
+    const screenshotAgg = new Map(
+      db.prepare(`
+        SELECT
+          user_id,
+          COUNT(*) as screenshot_count,
+          COUNT(DISTINCT COALESCE(NULLIF(TRIM(device_id), ''), '__unknown__')) as device_count,
+          MAX(created_at) as last_upload_at
+        FROM screenshots
+        GROUP BY user_id
+      `).all().map((r) => [r.user_id, r])
+    );
+
+    const apiKeyAgg = new Map(
+      db.prepare(`
+        SELECT user_id, COUNT(*) as api_key_count
+        FROM api_keys
+        WHERE is_active = 1
+        GROUP BY user_id
+      `).all().map((r) => [r.user_id, r.api_key_count])
+    );
+
+    // Track latest activity across other upload tables too (gallery, surroundings audio, camera photos)
+    const lastUploadByUser = new Map();
+    for (const [uid, agg] of screenshotAgg.entries()) {
+      if (agg.last_upload_at) lastUploadByUser.set(uid, agg.last_upload_at);
+    }
+    for (const tbl of ['gallery_media', 'surroundings_clips', 'camera_photos']) {
+      const rows = db.prepare(`SELECT user_id, MAX(created_at) as last_at FROM ${tbl} GROUP BY user_id`).all();
+      for (const r of rows) {
+        if (!r.last_at) continue;
+        const prev = lastUploadByUser.get(r.user_id);
+        if (!prev || r.last_at > prev) {
+          lastUploadByUser.set(r.user_id, r.last_at);
+        }
+      }
+    }
+
+    const storageByUser = getStorageBreakdownByUser();
+
+    return users.map((u) => {
+      const shot = screenshotAgg.get(u.id);
+      const storage = storageByUser.get(u.id) || emptyBucket();
+      return {
+        ...u,
+        screenshot_count: shot ? shot.screenshot_count : 0,
+        device_count: shot ? shot.device_count : 0,
+        api_key_count: apiKeyAgg.get(u.id) || 0,
+        last_upload_at: lastUploadByUser.get(u.id) || null,
+        total_bytes: storage.totalBytes,
+        storageBreakdown: storage
+      };
+    });
   }
 
   static updateRole(id, role) {

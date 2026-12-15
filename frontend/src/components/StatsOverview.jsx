@@ -30,7 +30,7 @@ export function StatsOverview({ stats, onSelectTab, onOpenUpload, onSelectScreen
           </div>
           <div className="stat-number">{stats.totalCount}</div>
           <div className="stat-subtext">
-            <span>Captured across all API keys & web</span>
+            <span>Captured across monitored family devices</span>
           </div>
         </div>
 
@@ -49,7 +49,7 @@ export function StatsOverview({ stats, onSelectTab, onOpenUpload, onSelectScreen
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>
               <span>{storagePercent}% of 500 MB quota</span>
-              <span>Local Storage</span>
+              <span>Family Cloud Storage</span>
             </div>
           </div>
         </div>
@@ -67,14 +67,14 @@ export function StatsOverview({ stats, onSelectTab, onOpenUpload, onSelectScreen
             <span className="badge badge-emerald" style={{ padding: '2px 6px', fontSize: '10px' }}>
               +{stats.weekCount} this week
             </span>
-            <span>recent ingestions</span>
+            <span>recent device check-ins</span>
           </div>
         </div>
 
         {/* 4. Active API Keys */}
         <div className="glass-card stat-card">
           <div className="stat-header">
-            <span className="stat-title">Active API Keys</span>
+            <span className="stat-title">Active Pairing Keys</span>
             <div className="stat-icon" style={{ color: '#d97706', background: '#fffbeb' }}>
               <Key size={18} />
             </div>
@@ -86,7 +86,7 @@ export function StatsOverview({ stats, onSelectTab, onOpenUpload, onSelectScreen
               className="btn-ghost"
               style={{ padding: '0', color: 'var(--accent)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}
             >
-              <span>Manage API tokens</span>
+              <span>Manage device keys</span>
               <ArrowRight size={12} />
             </button>
           </div>
@@ -97,8 +97,8 @@ export function StatsOverview({ stats, onSelectTab, onOpenUpload, onSelectScreen
       <div style={{ marginTop: '24px' }}>
         <div className="section-header">
           <div>
-            <h2 className="section-title">Recent Ingestions</h2>
-            <p style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>Latest captures pushed to your vault</p>
+            <h2 className="section-title">Recent Child Activity</h2>
+            <p style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>Latest check-ins and screenshots from monitored devices</p>
           </div>
           {stats.recentScreenshots && stats.recentScreenshots.length > 0 && (
             <button

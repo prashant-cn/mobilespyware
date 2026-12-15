@@ -1,5 +1,11 @@
 const crypto = require('node:crypto');
 const db = require('../config/database');
+const {
+  getStorageBreakdownByDevice,
+  getUserStorageSummary,
+  getGlobalStorageSummary,
+  emptyBucket
+} = require('../utils/storageStats');
 
 const DEVICE_FEATURE_TABLES = [
   { table: 'notifications', prop: 'notificationsCount' },
@@ -227,11 +233,13 @@ class Screenshot {
         stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND device_id = ?`)
       }));
 
+      const storageByDevice = getStorageBreakdownByDevice(userId);
       const seenDeviceIds = new Set();
       const devices = rows.map((row) => {
         seenDeviceIds.add(row.device_id);
         const thumbs = thumbStmt.all(userId, row.device_id);
         const counts = buildDeviceFeatureCounts(countStmts, userId, row.device_id);
+        const devStorage = storageByDevice.get(`${userId}::${row.device_id}`) || emptyBucket();
 
         return {
           deviceId: row.device_id,
@@ -242,7 +250,8 @@ class Screenshot {
           model: row.model,
           count: row.count,
           ...counts,
-          totalBytes: row.total_bytes,
+          totalBytes: devStorage.totalBytes,
+          storageBreakdown: devStorage,
           lastActivity: row.last_activity,
           thumbnails: thumbs,
           isUnknown: false
@@ -268,6 +277,7 @@ class Screenshot {
         if (seenDeviceIds.has(extra.device_id)) continue;
         seenDeviceIds.add(extra.device_id);
         const counts = buildDeviceFeatureCounts(countStmts, userId, extra.device_id);
+        const devStorage = storageByDevice.get(`${userId}::${extra.device_id}`) || emptyBucket();
         devices.push({
           deviceId: extra.device_id,
           displayName: (extra.brand !== 'Generic' && extra.model !== 'Unknown Model')
@@ -277,7 +287,8 @@ class Screenshot {
           model: extra.model,
           count: 0,
           ...counts,
-          totalBytes: 0,
+          totalBytes: devStorage.totalBytes,
+          storageBreakdown: devStorage,
           lastActivity: extra.last_activity,
           thumbnails: [],
           isUnknown: false
@@ -312,6 +323,8 @@ class Screenshot {
         `);
         const unknownThumbs = unknownThumbsStmt.all(userId);
 
+        const unknownStorage = storageByDevice.get(`${userId}::__unknown__`) || emptyBucket();
+
         devices.push({
           deviceId: '__unknown__',
           displayName: 'Unknown Device',
@@ -319,7 +332,8 @@ class Screenshot {
           model: 'Unknown Device',
           count: unknownRow ? unknownRow.count : 0,
           ...unknownCounts,
-          totalBytes: unknownRow ? unknownRow.total_bytes : 0,
+          totalBytes: unknownStorage.totalBytes,
+          storageBreakdown: unknownStorage,
           lastActivity: unknownRow ? unknownRow.last_activity : null,
           thumbnails: unknownThumbs,
           isUnknown: true
@@ -367,11 +381,13 @@ class Screenshot {
         stmt: db.prepare(`SELECT COUNT(*) as count FROM ${spec.table} WHERE user_id = ? AND device_id = ?`)
       }));
 
+      const storageByDevice = getStorageBreakdownByDevice(userId);
       const seenAdminKeys = new Set();
       const devices = rows.map((row) => {
         seenAdminKeys.add(`${row.user_id}::${row.device_id}`);
         const thumbs = thumbStmt.all(row.user_id, row.device_id);
         const counts = buildDeviceFeatureCounts(adminCountStmts, row.user_id, row.device_id);
+        const devStorage = storageByDevice.get(`${row.user_id}::${row.device_id}`) || emptyBucket();
         return {
           deviceId: row.device_id,
           userId: row.user_id,
@@ -384,7 +400,8 @@ class Screenshot {
           model: row.model,
           count: row.count,
           ...counts,
-          totalBytes: row.total_bytes,
+          totalBytes: devStorage.totalBytes,
+          storageBreakdown: devStorage,
           lastActivity: row.last_activity,
           thumbnails: thumbs,
           isUnknown: false
@@ -422,6 +439,7 @@ class Screenshot {
         if (seenAdminKeys.has(key)) continue;
         seenAdminKeys.add(key);
         const counts = buildDeviceFeatureCounts(adminCountStmts, extra.user_id, extra.device_id);
+        const devStorage = storageByDevice.get(key) || emptyBucket();
         devices.push({
           deviceId: extra.device_id,
           userId: extra.user_id,
@@ -434,7 +452,8 @@ class Screenshot {
           model: extra.model,
           count: 0,
           ...counts,
-          totalBytes: 0,
+          totalBytes: devStorage.totalBytes,
+          storageBreakdown: devStorage,
           lastActivity: extra.last_activity,
           thumbnails: [],
           isUnknown: false
@@ -473,6 +492,7 @@ class Screenshot {
       for (const uRow of unknownRows) {
         const thumbs = unknownThumbStmt.all(uRow.user_id);
         const counts = buildDeviceFeatureCounts(adminUnknownCountStmts, uRow.user_id);
+        const unknownStorage = storageByDevice.get(`${uRow.user_id}::__unknown__`) || emptyBucket();
         devices.push({
           deviceId: '__unknown__',
           userId: uRow.user_id,
@@ -483,7 +503,8 @@ class Screenshot {
           model: 'Unknown Device',
           count: uRow.count,
           ...counts,
-          totalBytes: uRow.total_bytes,
+          totalBytes: unknownStorage.totalBytes,
+          storageBreakdown: unknownStorage,
           lastActivity: uRow.last_activity,
           thumbnails: thumbs,
           isUnknown: true
@@ -534,15 +555,16 @@ class Screenshot {
 
   static getStats(userId) {
     if (!userId) {
-      return { totalCount: 0, totalBytes: 0, todayCount: 0, weekCount: 0 };
+      return { totalCount: 0, totalBytes: 0, storageBreakdown: emptyBucket(), todayCount: 0, weekCount: 0 };
     }
 
     const totalsStmt = db.prepare(`
-      SELECT COUNT(*) as total_count, COALESCE(SUM(size_bytes), 0) as total_bytes
+      SELECT COUNT(*) as total_count
       FROM screenshots
       WHERE user_id = ?
     `);
     const totals = totalsStmt.get(userId);
+    const storage = getUserStorageSummary(userId);
 
     const todayStmt = db.prepare(`
       SELECT COUNT(*) as today_count
@@ -560,7 +582,8 @@ class Screenshot {
 
     return {
       totalCount: totals ? totals.total_count : 0,
-      totalBytes: totals ? totals.total_bytes : 0,
+      totalBytes: storage.totalBytes,
+      storageBreakdown: storage,
       todayCount: today ? today.today_count : 0,
       weekCount: week ? week.week_count : 0
     };
@@ -692,7 +715,8 @@ class Screenshot {
 
   static getGlobalStats() {
     const totalUsers = db.prepare(`SELECT COUNT(*) as count FROM users`).get().count;
-    const totals = db.prepare(`SELECT COUNT(*) as count, COALESCE(SUM(size_bytes), 0) as total_bytes FROM screenshots`).get();
+    const totals = db.prepare(`SELECT COUNT(*) as count FROM screenshots`).get();
+    const storage = getGlobalStorageSummary();
     const typeCounts = db.prepare(`SELECT screenshot_type, COUNT(*) as count FROM screenshots GROUP BY screenshot_type`).all();
     const activeKeys = db.prepare(`SELECT COUNT(*) as count FROM api_keys WHERE is_active = 1`).get().count;
     const todayCount = db.prepare(`SELECT COUNT(*) as count FROM screenshots WHERE date(created_at) = date('now')`).get().count;
@@ -720,7 +744,8 @@ class Screenshot {
     return {
       totalUsers,
       totalScreenshots: totals.count,
-      totalBytes: totals.total_bytes,
+      totalBytes: storage.totalBytes,
+      storageBreakdown: storage,
       activeKeys,
       autoCount,
       manualCount,
@@ -762,6 +787,60 @@ class Screenshot {
     }
 
     return rows;
+  }
+
+  /**
+   * Purge an entire device and all its captures/telemetry/rules for a user across all device-scoped tables.
+   */
+  static adminDeleteDevice({ userId, deviceId }) {
+    if (!userId || !deviceId) {
+      throw new Error('Both userId and deviceId are required.');
+    }
+
+    const isUnknown = deviceId === '__unknown__';
+    const condition = isUnknown
+      ? `user_id = ? AND (device_id IS NULL OR TRIM(device_id) = '' OR device_id = '__unknown__')`
+      : `user_id = ? AND device_id = ?`;
+    const params = isUnknown ? [userId] : [userId, deviceId];
+
+    // Collect media records first so physical files can be unlinked cleanly
+    const screenshotFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM screenshots WHERE ${condition}`).all(...params);
+    const galleryFiles = db.prepare(`SELECT id, filename, media_type, user_id, device_id FROM gallery_media WHERE ${condition}`).all(...params);
+    const surroundingsFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM surroundings_clips WHERE ${condition}`).all(...params);
+    const cameraFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM camera_photos WHERE ${condition}`).all(...params);
+
+    const deviceTables = [
+      'screenshots',
+      ...DEVICE_FEATURE_TABLES.map((spec) => spec.table),
+      'stream_sessions',
+      'website_rules',
+      'surroundings_requests',
+      'blocked_app_rules',
+      'camera_requests',
+      'device_lock_states',
+      'location_toggle_commands'
+    ];
+
+    let deletedRows = 0;
+    db.exec('BEGIN');
+    try {
+      for (const table of deviceTables) {
+        const info = db.prepare(`DELETE FROM ${table} WHERE ${condition}`).run(...params);
+        deletedRows += info.changes || 0;
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return {
+      deletedRows,
+      screenshotFiles,
+      galleryFiles,
+      surroundingsFiles,
+      cameraFiles
+    };
   }
 }
 

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const SurroundingsController = require('../controllers/surroundingsController');
 const apiKeyOrAuthMiddleware = require('../middlewares/apiKeyOrAuth');
-const { authMiddleware, mediaAuthMiddleware } = require('../middlewares/authMiddleware');
+const { mediaAuthMiddleware } = require('../middlewares/authMiddleware');
 const { surroundingsUpload } = require('../middlewares/surroundingsUploadMiddleware');
 
 // 1. Poll recording command status every 5s: GET /api/v1/surroundings/status?deviceId=<deviceId> (X-API-Key or Bearer)
@@ -29,10 +29,10 @@ router.post('/upload', apiKeyOrAuthMiddleware, (req, res, next) => {
   });
 }, SurroundingsController.uploadClip);
 
-// Dashboard trigger & clip management routes
-router.post('/command', authMiddleware, SurroundingsController.sendCommand);
-router.get('/clips', authMiddleware, SurroundingsController.listClips);
+// Dashboard / API key trigger & clip management routes
+router.post('/command', apiKeyOrAuthMiddleware, SurroundingsController.sendCommand);
+router.get('/clips', apiKeyOrAuthMiddleware, SurroundingsController.listClips);
 router.get('/clips/:id/audio', mediaAuthMiddleware, SurroundingsController.streamAudio);
-router.delete('/clips/:id', authMiddleware, SurroundingsController.deleteClip);
+router.delete('/clips/:id', apiKeyOrAuthMiddleware, SurroundingsController.deleteClip);
 
 module.exports = router;

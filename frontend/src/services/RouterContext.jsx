@@ -49,25 +49,25 @@ export const TAB_MAP = {
 };
 
 export function getDocumentTitle(tabId, isAdmin = false, currentPath = '') {
-  if (currentPath === '/login') return 'ShotVault - Sign In';
-  if (currentPath === '/register') return 'ShotVault - Create Account';
+  if (currentPath === '/login') return 'KiddoCare - Sign In';
+  if (currentPath === '/register') return 'KiddoCare - Create Account';
 
   if (isAdmin) {
     switch (tabId) {
-      case 'admin-users': return 'ShotVault Admin - Users & API Keys';
-      case 'admin-devices': return 'ShotVault Admin - User Devices';
-      case 'admin-screenshots': return 'ShotVault Admin - Global Uploads';
-      case 'admin-overview': return 'ShotVault Admin - Platform Metrics';
-      case 'admin-docs': return 'ShotVault Admin - API Reference & Docs';
-      default: return 'ShotVault Admin';
+      case 'admin-users': return 'KiddoCare Admin - Parents & Pairing Keys';
+      case 'admin-devices': return 'KiddoCare Admin - Family Devices';
+      case 'admin-screenshots': return 'KiddoCare Admin - Global Activity';
+      case 'admin-overview': return 'KiddoCare Admin - Platform Metrics';
+      case 'admin-docs': return 'KiddoCare Admin - API Reference & Docs';
+      default: return 'KiddoCare Admin';
     }
   } else {
     switch (tabId) {
-      case 'overview': return 'ShotVault - Overview & Storage';
-      case 'gallery': return 'ShotVault - Screenshots Library';
-      case 'keys': return 'ShotVault - API Key Access';
-      case 'docs': return 'ShotVault - Developer Integration & API Docs';
-      default: return 'ShotVault - Screenshot Cloud';
+      case 'overview': return 'KiddoCare - Family Overview & Storage';
+      case 'gallery': return 'KiddoCare - Child Devices & Screenshots Library';
+      case 'keys': return 'KiddoCare - Device Pairing & API Key Access';
+      case 'docs': return 'KiddoCare - Companion App API Docs';
+      default: return 'KiddoCare - Parenting & Family Safety';
     }
   }
 }

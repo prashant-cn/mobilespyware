@@ -7,15 +7,15 @@ export function Topbar({ activeTab, onOpenUpload }) {
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
 
   const titles = {
-    overview: 'Overview & Storage',
-    gallery: 'Screenshots Library',
-    keys: 'API Key Access',
-    docs: 'Public Upload API & Docs',
-    'admin-users': 'Users & API Keys Management',
-    'admin-devices': 'User Devices & Captured Screenshots',
-    'admin-screenshots': 'Global Screenshots Live Feed',
-    'admin-overview': 'Platform Infrastructure & Metrics',
-    'admin-docs': 'API Reference & Code Snippets'
+    overview: 'Family Overview & Storage',
+    gallery: 'Child Devices & Screenshots Library',
+    keys: 'Device Pairing & API Key Access',
+    docs: 'KiddoCare Pairing & Public Upload API Docs',
+    'admin-users': 'Parents & Device Keys Management',
+    'admin-devices': 'Family Devices & Child Activity',
+    'admin-screenshots': 'Global Family Activity Feed',
+    'admin-overview': 'KiddoCare Platform Metrics',
+    'admin-docs': 'KiddoCare API Reference & Code Snippets'
   };
 
   return (

@@ -1227,6 +1227,75 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
+  // Revoke ALL API keys for a user
+  const handleRevokeAllKeys = async () => {
+    if (!selectedUserForKeys || userKeys.length === 0) return;
+    const targetUser = selectedUserForKeys;
+    const count = userKeys.length;
+    const ok = await confirm({
+      title: 'Revoke All User API Keys',
+      message: `Are you sure you want to permanently revoke all ${count} API key(s) for "${targetUser.name} (${targetUser.email})"? Every paired device and integration for this user will immediately stop working.`,
+      confirmText: `Revoke All (${count})`,
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminRevokeAllUserApiKeys(targetUser.id);
+      if (res.success) {
+        showNotice(`Revoked all ${res.revokedCount ?? count} API key(s) for ${targetUser.name}.`);
+        setUserKeys([]);
+        fetchAllKeys();
+        fetchOverviewData();
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Revocation Failed',
+        message: 'Failed to revoke all user API keys: ' + err.message,
+        variant: 'error',
+      });
+    }
+  };
+
+  // Delete User's Device (all captures, telemetry, rules & disk folder)
+  const handleDeleteDevice = async (device, e) => {
+    if (e) e.stopPropagation();
+    if (!device) return;
+    const targetUserId = device.userId || selectedUserForDevices?.id;
+    const targetDeviceId = device.deviceId;
+    if (!targetUserId || !targetDeviceId) return;
+
+    const ownerName = selectedUserForDevices?.name || device.userName || 'this user';
+    const ok = await confirm({
+      title: 'Delete User Device',
+      message: `DANGER: Permanently delete device "${device.displayName || targetDeviceId}" (${targetDeviceId}) for ${ownerName}? This will remove all screenshots, gallery photos/videos, notifications, contacts, call logs, telemetry, audio/camera captures, and rules for this device.`,
+      confirmText: 'Delete Device',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.adminDeleteUserDevice(targetUserId, targetDeviceId);
+      if (res.success) {
+        showNotice(res.message || `Device "${device.displayName || targetDeviceId}" deleted.`);
+        setDevices((prev) => prev.filter((d) => !(d.userId === targetUserId && d.deviceId === targetDeviceId)));
+        fetchOverviewData();
+        if (selectedDevice && selectedDevice.deviceId === targetDeviceId && (selectedDevice.userId || selectedUserForDevices?.id) === targetUserId) {
+          setSelectedDevice(null);
+          navigate('/admin/devices?userId=' + encodeURIComponent(targetUserId));
+        }
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Delete Device Failed',
+        message: 'Failed to delete device: ' + err.message,
+        variant: 'error'
+      });
+    }
+  };
+
   // Delete User
   const handleDeleteUser = async (u) => {
     const ok = await confirm({
@@ -1565,7 +1634,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                 {stats ? stats.totalUsers : '...'}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Managed tenants
+                Registered parent accounts
               </div>
             </div>
 
@@ -1597,7 +1666,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                 {stats ? stats.totalBytesFormatted : '...'}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Persistent storage volume
+                Screenshots, gallery media, audio, camera &amp; logs
               </div>
             </div>
 
@@ -1632,9 +1701,9 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
           <div className="bezel-core" style={{ padding: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>User Accounts Directory</h3>
+                <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-primary)' }}>Parent Accounts Directory</h3>
                 <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Manage developers, inspect their devices, and revoke their API keys.
+                  Manage family parent accounts, inspect connected child devices, and revoke pairing keys.
                 </p>
               </div>
 
@@ -1653,7 +1722,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                 <thead>
                   <tr style={{ borderBottom: '2px solid var(--border-subtle)', color: 'var(--text-secondary)' }}>
-                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Developer</th>
+                    <th style={{ padding: '12px 14px', fontWeight: 600 }}>Parent Account</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600 }}>Role</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600 }}>Captures</th>
                     <th style={{ padding: '12px 14px', fontWeight: 600 }}>Storage</th>
@@ -1830,6 +1899,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                       </span>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    data-testid="admin-level3-delete-device-btn"
+                    onClick={() => handleDeleteDevice(selectedDevice)}
+                    className="btn btn-danger btn-sm"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                    title="Permanently delete this device and all its captured data"
+                  >
+                    <Trash size={14} weight="bold" />
+                    <span>Delete Device</span>
+                  </button>
                 </div>
 
                 {/* Level 3 Sub-tabs: Screenshots vs Notifications vs Contacts vs Call Logs */}
@@ -2697,9 +2778,30 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                               </div>
 
                               {/* Footer */}
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)', gap: '8px' }}>
                                 <span>Volume: <b>{d.totalBytesFormatted}</b></span>
-                                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Open Screenshots →</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                  <button
+                                    type="button"
+                                    data-testid="admin-delete-device-btn"
+                                    onClick={(e) => handleDeleteDevice(d, e)}
+                                    className="btn btn-ghost btn-sm"
+                                    style={{
+                                      color: 'var(--danger)',
+                                      padding: '3px 8px',
+                                      fontSize: '11.5px',
+                                      height: '26px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px'
+                                    }}
+                                    title={`Delete device ${d.displayName} and all its data`}
+                                  >
+                                    <Trash size={13} weight="bold" />
+                                    <span>Delete</span>
+                                  </button>
+                                  <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Open Screenshots →</span>
+                                </div>
                               </div>
                             </div>
                           );
@@ -3174,38 +3276,6 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
             </div>
 
             <div className="modal-body" style={{ maxHeight: '450px', overflowY: 'auto' }}>
-              {selectedUserForKeys.secretCode && (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'rgba(59, 130, 246, 0.08)',
-                    border: '1px solid rgba(59, 130, 246, 0.25)',
-                    marginBottom: '14px'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      Account Secret Code (Pairing Credential)
-                    </span>
-                    <button
-                      onClick={async () => {
-                        const ok = await copyToClipboard(selectedUserForKeys.secretCode);
-                        if (ok) showNotice('Secret code copied to clipboard.');
-                      }}
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: '2px 8px', fontSize: '11px', height: '24px' }}
-                    >
-                      <Copy size={12} />
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: '#60a5fa', wordBreak: 'break-all' }}>
-                    {selectedUserForKeys.secretCode}
-                  </div>
-                </div>
-              )}
-
               {keysLoading ? (
                 <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
                   Loading API keys...
@@ -3235,7 +3305,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                           {k.name}
                         </div>
                         <div style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--accent)', marginTop: '2px' }}>
-                          Prefix: {k.key_prefix}...
+                          Prefix: {k.key_prefix} {(k.pairingCode || k.pairing_code) && <>• Pairing Code: <strong style={{ color: '#2563eb' }}>{k.pairingCode || k.pairing_code}</strong></>}
                         </div>
                         <div style={{ fontSize: '10.5px', color: 'var(--text-dim)', marginTop: '2px' }}>
                           Created: {new Date(k.created_at).toLocaleDateString()} • Last used: {k.last_used_at ? new Date(k.last_used_at).toLocaleDateString() : 'Never'}
@@ -3257,7 +3327,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
               )}
             </div>
 
-            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="modal-footer" style={{ display: 'flex', justifyContent: userKeys.length > 0 ? 'space-between' : 'flex-end', alignItems: 'center', gap: '10px' }}>
+              {userKeys.length > 0 && (
+                <button
+                  onClick={handleRevokeAllKeys}
+                  className="btn btn-danger btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                  title={`Permanently revoke all ${userKeys.length} API keys for this user`}
+                >
+                  <Prohibit size={14} weight="bold" />
+                  <span>Revoke All</span>
+                </button>
+              )}
               <button onClick={() => setSelectedUserForKeys(null)} className="btn btn-secondary btn-sm">
                 Close
               </button>

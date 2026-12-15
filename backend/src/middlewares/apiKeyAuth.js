@@ -42,7 +42,8 @@ function apiKeyAuth(req, res, next) {
     req.user = {
       id: keyRecord.user_id,
       email: keyRecord.user_email,
-      name: keyRecord.user_name
+      name: keyRecord.user_name,
+      role: keyRecord.user_role || 'user'
     };
 
     // Update last_used_at asynchronously

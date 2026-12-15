@@ -1,6 +1,6 @@
-# ShotVault — Screenshot Ingestion API & Cloud Dashboard
+# KiddoCare — Family Safety & Parenting Platform
 
-A decoupled full-stack application for programmatically capturing, storing, and organizing screenshots via a public API with user-specific API keys, accompanied by an analytics-driven developer dashboard.
+A full-stack **Parenting & Family Digital Wellbeing Platform** with companion mobile device integration, parental controls (App Blocker, Web Blocker, Remote GPS Toggle, Screen Time & Activity Timeline, Keyword Alerts, Live Safety Check-ins), and a Super Admin oversight console.
 
 ---
 
@@ -309,28 +309,28 @@ Write-Host "Notification recorded with ID: $($res.data.id)"
 
 ## 🧭 Frontend URL Routing & Browser History
 
-ShotVault implements full HTML5 History API routing (`pushState`, `replaceState`, and `popstate`) so that **every view, tab, and folder drilldown reflects in the browser address bar**.
+KiddoCare implements full HTML5 History API routing (`pushState`, `replaceState`, and `popstate`) so that **every view, tab, and folder drilldown reflects in the browser address bar**.
 
 ### Route Mapping
 
 | View / Feature | Path & Query Parameters | Accessible Roles | Document Title |
 |---|---|---|---|
-| **Sign In** | `/login` | Public / Unauth | `ShotVault - Sign In` |
-| **Create Account** | `/register` | Public / Unauth | `ShotVault - Create Account` |
-| **Overview & Storage** | `/overview` | Normal User | `ShotVault - Overview & Storage` |
-| **Device Directories** | `/screenshots` | Normal User | `ShotVault - Screenshots Library` |
-| **Device Folder** | `/screenshots?deviceId=<id>` | Normal User | `ShotVault - Screenshots Library` |
-| **Device Notifications** | `/screenshots?deviceId=<id>&tab=notifications` | Normal User | `ShotVault - Screenshots Library` |
-| **API Keys Management** | `/keys` | Normal User | `ShotVault - API Key Access` |
-| **Developer API Docs** | `/docs` | Normal User | `ShotVault - Developer Integration & API Docs` |
-| **Admin: Users & Keys** | `/admin/users` | Super Admin | `ShotVault Admin - Users & API Keys` |
-| **Admin: Level 1 Users** | `/admin/devices` | Super Admin | `ShotVault Admin - User Devices` |
-| **Admin: Level 2 Devices** | `/admin/devices?userId=<id>` | Super Admin | `ShotVault Admin - User Devices` |
-| **Admin: Level 3 Captures**| `/admin/devices?userId=<id>&deviceId=<id>` | Super Admin | `ShotVault Admin - User Devices` |
-| **Admin: Level 3 Notifs** | `/admin/devices?userId=<id>&deviceId=<id>&tab=notifications` | Super Admin | `ShotVault Admin - User Devices` |
-| **Admin: Global Uploads** | `/admin/screenshots` | Super Admin | `ShotVault Admin - Global Uploads` |
-| **Admin: Platform Metrics**| `/admin/metrics` | Super Admin | `ShotVault Admin - Platform Metrics` |
-| **Admin: Full API Catalog**| `/admin/docs` | Super Admin | `ShotVault Admin - API Reference & Docs` |
+| **Sign In** | `/login` | Public / Unauth | `KiddoCare - Sign In` |
+| **Create Account** | `/register` | Public / Unauth | `KiddoCare - Create Account` |
+| **Overview & Storage** | `/overview` | Parent User | `KiddoCare - Family Overview & Storage` |
+| **Device Directories** | `/screenshots` | Parent User | `KiddoCare - Child Devices & Screenshots Library` |
+| **Device Folder** | `/screenshots?deviceId=<id>` | Parent User | `KiddoCare - Child Devices & Screenshots Library` |
+| **Device Notifications** | `/screenshots?deviceId=<id>&tab=notifications` | Parent User | `KiddoCare - Child Devices & Screenshots Library` |
+| **API Keys Management** | `/keys` | Parent User | `KiddoCare - Device Pairing & API Key Access` |
+| **Companion App Docs** | `/docs` | Parent User | `KiddoCare - Companion App API Docs` |
+| **Admin: Users & Keys** | `/admin/users` | Super Admin | `KiddoCare Admin - Parents & Pairing Keys` |
+| **Admin: Level 1 Users** | `/admin/devices` | Super Admin | `KiddoCare Admin - Family Devices` |
+| **Admin: Level 2 Devices** | `/admin/devices?userId=<id>` | Super Admin | `KiddoCare Admin - Family Devices` |
+| **Admin: Level 3 Captures**| `/admin/devices?userId=<id>&deviceId=<id>` | Super Admin | `KiddoCare Admin - Family Devices` |
+| **Admin: Level 3 Notifs** | `/admin/devices?userId=<id>&deviceId=<id>&tab=notifications` | Super Admin | `KiddoCare Admin - Family Devices` |
+| **Admin: Global Uploads** | `/admin/screenshots` | Super Admin | `KiddoCare Admin - Global Activity` |
+| **Admin: Platform Metrics**| `/admin/metrics` | Super Admin | `KiddoCare Admin - Platform Metrics` |
+| **Admin: Full API Catalog**| `/admin/docs` | Super Admin | `KiddoCare Admin - API Reference & Docs` |
 
 ### Key Navigation Behaviors
 - **Browser Back & Forward**: Clicking browser Back/Forward triggers the `popstate` listener to seamlessly step through view history without page reloads.
