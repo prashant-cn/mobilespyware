@@ -57,6 +57,22 @@ function formatDateFallback(dateStr, timestampMs) {
   return new Date(timestampMs).toISOString();
 }
 
+const PLACEHOLDER_BSSIDS = new Set(['00:00:00:00:00:00', '02:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff']);
+
+function extractDayKey(dateStr, timestampMs) {
+  const raw = dateStr !== undefined && dateStr !== null ? String(dateStr).trim() : '';
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const ts = Number(timestampMs);
+  const d = Number.isFinite(ts) && ts > 0 ? new Date(ts) : new Date();
+  return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+}
+
+function isPlaceholderBssid(bssid) {
+  if (!bssid || !String(bssid).trim()) return true;
+  return PLACEHOLDER_BSSIDS.has(String(bssid).trim().toLowerCase());
+}
+
 function deviceSqlCondition(alias, cleanDeviceId) {
   const prefix = alias ? `${alias}.` : '';
   return cleanDeviceId
@@ -134,6 +150,8 @@ module.exports = {
   parseTimestamp,
   normalizeCollectedAt,
   formatDateFallback,
+  extractDayKey,
+  isPlaceholderBssid,
   deviceSqlCondition,
   buildWhereClause,
   formatCommonMeta

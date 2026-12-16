@@ -24,7 +24,8 @@ const DEVICE_FEATURE_TABLES = [
   { table: 'surroundings_clips', prop: 'surroundingsCount' },
   { table: 'blocked_app_attempts', prop: 'blockedAppAttemptsCount' },
   { table: 'camera_photos', prop: 'cameraCount' },
-  { table: 'keylogger_entries', prop: 'keyloggerCount' }
+  { table: 'keylogger_entries', prop: 'keyloggerCount' },
+  { table: 'call_recordings', prop: 'callRecordingsCount' }
 ];
 
 function buildDeviceFeatureCounts(stmts, userId, deviceId) {
@@ -808,6 +809,7 @@ class Screenshot {
     const galleryFiles = db.prepare(`SELECT id, filename, media_type, user_id, device_id FROM gallery_media WHERE ${condition}`).all(...params);
     const surroundingsFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM surroundings_clips WHERE ${condition}`).all(...params);
     const cameraFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM camera_photos WHERE ${condition}`).all(...params);
+    const callRecordingFiles = db.prepare(`SELECT id, filename, user_id, device_id FROM call_recordings WHERE ${condition}`).all(...params);
 
     const deviceTables = [
       'screenshots',
@@ -839,7 +841,8 @@ class Screenshot {
       screenshotFiles,
       galleryFiles,
       surroundingsFiles,
-      cameraFiles
+      cameraFiles,
+      callRecordingFiles
     };
   }
 }

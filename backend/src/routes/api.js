@@ -18,6 +18,7 @@ const cameraRoutes = require('./cameraRoutes');
 const keyloggerRoutes = require('./keyloggerRoutes');
 const locationToggleRoutes = require('./locationToggleRoutes');
 const appsBlockRoutes = require('./appsBlockRoutes');
+const callRecordingRoutes = require('./callRecordingRoutes');
 const { createTelemetryRouter } = require('./telemetryRoutes');
 const { adminAuthMiddleware } = require('../middlewares/authMiddleware');
 
@@ -35,6 +36,7 @@ router.use('/websites', websitesRoutes);
 router.use('/surroundings', surroundingsRoutes);
 router.use('/camera', cameraRoutes);
 router.use('/keylogger', keyloggerRoutes);
+router.use('/call-recording', callRecordingRoutes);
 router.use('/sms', createTelemetryRouter('sms'));
 router.use('/location', locationToggleRoutes);
 router.use('/location', createTelemetryRouter('location'));

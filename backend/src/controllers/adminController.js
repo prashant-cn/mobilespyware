@@ -10,7 +10,8 @@ const {
   unlinkScreenshotFile,
   unlinkGalleryFile,
   unlinkSurroundingsFile,
-  unlinkCameraFile
+  unlinkCameraFile,
+  unlinkCallRecordingFile
 } = require('../utils/fileHelper');
 
 function getBaseUrl(req) {
@@ -137,6 +138,7 @@ class AdminController {
       for (const f of result.galleryFiles) unlinkGalleryFile(f);
       for (const f of result.surroundingsFiles) unlinkSurroundingsFile(f);
       for (const f of result.cameraFiles) unlinkCameraFile(f);
+      for (const f of (result.callRecordingFiles || [])) unlinkCallRecordingFile(f);
 
       const deviceDir = path.join(
         uploadDir,

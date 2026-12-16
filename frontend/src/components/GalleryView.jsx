@@ -31,7 +31,8 @@ import {
   Microphone,
   Prohibit,
   Camera,
-  Keyboard
+  Keyboard,
+  Waveform
 } from '@phosphor-icons/react';
 import { ScreenshotCard } from './ScreenshotCard';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -45,6 +46,7 @@ import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { DeviceCameraTab } from './DeviceCameraTab';
 import { DeviceKeyloggerTab } from './DeviceKeyloggerTab';
+import { DeviceCallRecordingsTab } from './DeviceCallRecordingsTab';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -122,6 +124,10 @@ export function GalleryView({
   const [keyloggerEntries, setKeyloggerEntries] = useState([]);
   const [keyloggerLoading, setKeyloggerLoading] = useState(false);
   const [keyloggerTotal, setKeyloggerTotal] = useState(null);
+
+  const [callRecordings, setCallRecordings] = useState([]);
+  const [callRecordingsLoading, setCallRecordingsLoading] = useState(false);
+  const [callRecordingsTotal, setCallRecordingsTotal] = useState(null);
 
   // Filter device folder list: include real device folders and Unknown Device folder
   const filteredDevices = useMemo(() => {
@@ -545,6 +551,45 @@ export function GalleryView({
     }
   };
 
+  const fetchDeviceCallRecordings = useCallback(async (deviceId) => {
+    if (!deviceId) return;
+    setCallRecordingsLoading(true);
+    try {
+      const normalizedDeviceId = deviceId === '__unassigned__' ? '__unknown__' : deviceId;
+      const res = await api.getCallRecordings({ deviceId: normalizedDeviceId, limit: 200 });
+      if (res.success) {
+        const list = res.recordings || res.data || [];
+        setCallRecordings(list);
+        setCallRecordingsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load call recordings:', err);
+    } finally {
+      setCallRecordingsLoading(false);
+    }
+  }, []);
+
+  const handleDeleteCallRecording = async (rec) => {
+    const ok = await confirm({
+      title: 'Delete Call Recording',
+      message: `Are you sure you want to delete call recording "${rec.recordingId}"?`,
+      confirmText: 'Delete Recording',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      const res = await api.deleteCallRecording(rec.id, false);
+      if (res.success) {
+        setCallRecordings((prev) => prev.filter((x) => x.id !== rec.id));
+        setCallRecordingsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      console.error('Failed to delete call recording:', err);
+    }
+  };
+
   const fetchDeviceBlockedAppAttempts = useCallback(async (deviceId) => {
     if (!deviceId) return;
     setBlockedAppAttemptsLoading(true);
@@ -685,7 +730,7 @@ export function GalleryView({
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', 'call-recordings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlDeviceId) {
@@ -708,6 +753,7 @@ export function GalleryView({
       fetchDeviceSurroundingsClips(urlDeviceId);
       fetchDeviceCameraPhotos(urlDeviceId);
       fetchDeviceKeyloggerEntries(urlDeviceId);
+      fetchDeviceCallRecordings(urlDeviceId);
       if (onFilterChange && filters.deviceId !== urlDeviceId) {
         onFilterChange({
           ...filters,
@@ -742,6 +788,8 @@ export function GalleryView({
         setCameraTotal(null);
         setKeyloggerEntries([]);
         setKeyloggerTotal(null);
+        setCallRecordings([]);
+        setCallRecordingsTotal(null);
         if (onFilterChange && filters.deviceId) {
           onFilterChange({
             ...filters,
@@ -1003,6 +1051,15 @@ export function GalleryView({
           >
             <Keyboard size={16} weight="bold" />
             <span>Keylogger ({keyloggerTotal !== null ? keyloggerTotal : (selectedDevice?.keyloggerCount ?? keyloggerEntries.length)})</span>
+          </button>
+
+          <button
+            onClick={() => navigate('/screenshots?deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=call-recordings')}
+            className={`btn btn-sm ${deviceTab === 'call-recordings' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+          >
+            <Waveform size={16} weight="bold" />
+            <span>Call Recordings ({callRecordingsTotal !== null ? callRecordingsTotal : (selectedDevice?.callRecordingsCount ?? callRecordings.length)})</span>
           </button>
         </div>
 
@@ -1532,6 +1589,16 @@ export function GalleryView({
             loading={keyloggerLoading}
             onRefresh={() => fetchDeviceKeyloggerEntries(selectedDevice.deviceId)}
             onDelete={handleDeleteKeyloggerEntry}
+          />
+        ) : deviceTab === 'call-recordings' ? (
+          <DeviceCallRecordingsTab
+            deviceId={selectedDevice.deviceId}
+            deviceTitle={deviceTitle}
+            isAdmin={false}
+            recordings={callRecordings}
+            loading={callRecordingsLoading}
+            onRefresh={() => fetchDeviceCallRecordings(selectedDevice.deviceId)}
+            onDelete={handleDeleteCallRecording}
           />
         ) : (
           <DeviceTelemetryTab

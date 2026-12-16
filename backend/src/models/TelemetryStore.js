@@ -5,6 +5,8 @@ const {
   parseTimestamp,
   normalizeCollectedAt,
   formatDateFallback,
+  extractDayKey,
+  isPlaceholderBssid,
   deviceSqlCondition,
   buildWhereClause,
   formatCommonMeta
@@ -329,6 +331,8 @@ const TELEMETRY_RESOURCES = {
         throw new Error('WiFi network "ssid" or "bssid" is required');
       }
       const ts = parseTimestamp(raw.timestamp ?? raw.eventTimestamp, raw.date, true);
+      const eventDate = formatDateFallback(raw.date, ts);
+      const dayKey = extractDayKey(eventDate, ts);
       return {
         ssid: ssid && String(ssid).trim() ? String(ssid).trim() : String(bssid).trim(),
         bssid: bssid && String(bssid).trim() ? String(bssid).trim() : null,
@@ -337,23 +341,37 @@ const TELEMETRY_RESOURCES = {
         frequency_mhz: toNullableNumber(raw.frequencyMhz ?? raw.frequency_mhz ?? raw.frequency, true),
         is_connected: toBoolInt(raw.isConnected ?? raw.is_connected),
         event_timestamp: ts,
-        event_date: formatDateFallback(raw.date, ts)
+        event_date: eventDate,
+        day_key: dayKey
       };
     },
     insertColumns: [
       'id', 'user_id', 'api_key_id', 'device_id', 'brand', 'model',
       'ssid', 'bssid', 'capabilities', 'rssi_dbm', 'frequency_mhz', 'is_connected',
-      'event_timestamp', 'event_date', 'collected_at', 'created_at'
+      'event_timestamp', 'event_date', 'day_key', 'collected_at', 'created_at'
     ],
     findDuplicate(userId, cleanDeviceId, norm) {
       const devCond = deviceSqlCondition('', cleanDeviceId);
       const base = cleanDeviceId ? [userId, cleanDeviceId] : [userId];
+      const dayKey = norm.day_key || extractDayKey(norm.event_date, norm.event_timestamp);
+
+      // Restrict to only ONE entry per day based on BSSID when a real BSSID MAC is present
+      if (!isPlaceholderBssid(norm.bssid)) {
+        return db.prepare(`
+          SELECT * FROM wifi_networks
+          WHERE user_id = ? AND ${devCond}
+            AND day_key = ? AND LOWER(bssid) = LOWER(?)
+          LIMIT 1
+        `).get(...base, dayKey, norm.bssid) || null;
+      }
+
+      // Fallback when BSSID is missing/placeholder (e.g. 00:00:00:00:00:00): allow once per day per SSID+BSSID
       return db.prepare(`
         SELECT * FROM wifi_networks
         WHERE user_id = ? AND ${devCond}
-          AND ssid = ? AND COALESCE(LOWER(bssid), '') = LOWER(?) AND event_timestamp = ?
+          AND day_key = ? AND LOWER(ssid) = LOWER(?) AND COALESCE(LOWER(bssid), '') = LOWER(?)
         LIMIT 1
-      `).get(...base, norm.ssid, norm.bssid || '', norm.event_timestamp) || null;
+      `).get(...base, dayKey, norm.ssid, norm.bssid || '') || null;
     },
     formatRow(row) {
       return {

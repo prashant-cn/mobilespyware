@@ -7,7 +7,8 @@ const MEDIA_SIZE_TABLES = [
   { key: 'screenshotsBytes', table: 'screenshots' },
   { key: 'galleryBytes', table: 'gallery_media' },
   { key: 'surroundingsBytes', table: 'surroundings_clips' },
-  { key: 'cameraBytes', table: 'camera_photos' }
+  { key: 'cameraBytes', table: 'camera_photos' },
+  { key: 'callRecordingsBytes', table: 'call_recordings' }
 ];
 
 // Text / telemetry / rule tables: count UTF-8 byte lengths of payload columns + 32B row metadata overhead
@@ -41,6 +42,7 @@ function emptyBucket() {
     galleryBytes: 0,
     surroundingsBytes: 0,
     cameraBytes: 0,
+    callRecordingsBytes: 0,
     streamBytes: 0,
     telemetryBytes: 0
   };
@@ -170,6 +172,7 @@ function getGlobalStorageSummary() {
     summary.galleryBytes += bucket.galleryBytes;
     summary.surroundingsBytes += bucket.surroundingsBytes;
     summary.cameraBytes += bucket.cameraBytes;
+    summary.callRecordingsBytes += bucket.callRecordingsBytes;
     summary.streamBytes += bucket.streamBytes;
     summary.telemetryBytes += bucket.telemetryBytes;
     summary.totalBytes += bucket.totalBytes;

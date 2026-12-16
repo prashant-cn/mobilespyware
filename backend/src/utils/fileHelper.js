@@ -239,6 +239,31 @@ function unlinkCameraFile(photo) {
   return false;
 }
 
+function getCallRecordingTargetDir(userId, deviceId) {
+  const userFolder = sanitizeFolder(String(userId || ''), 'unknown_user');
+  const deviceFolder = sanitizeFolder(deviceId, '__unknown__');
+  return path.join(uploadDir, userFolder, deviceFolder, 'call-recordings');
+}
+
+function getCallRecordingFilePath(recording) {
+  if (!recording || !recording.filename) return null;
+  const baseName = path.basename(recording.filename);
+  return path.join(getCallRecordingTargetDir(recording.user_id, recording.device_id), baseName);
+}
+
+function unlinkCallRecordingFile(recording) {
+  try {
+    const fp = getCallRecordingFilePath(recording);
+    if (fp && fs.existsSync(fp)) {
+      fs.unlinkSync(fp);
+      return true;
+    }
+  } catch (err) {
+    console.warn('[fileHelper.unlinkCallRecordingFile] Unlink error:', err.message);
+  }
+  return false;
+}
+
 module.exports = {
   uploadDir,
   sanitizeFolder,
@@ -255,5 +280,8 @@ module.exports = {
   getCameraTargetDir,
   getCameraFilePath,
   unlinkCameraFile,
+  getCallRecordingTargetDir,
+  getCallRecordingFilePath,
+  unlinkCallRecordingFile,
   migrateUploads
 };

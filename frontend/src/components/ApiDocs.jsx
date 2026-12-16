@@ -167,7 +167,7 @@ const TELEMETRY_DOCS_SPECS = [
   { key: 'location', category: 'Location', title: 'Sync Device Location', summary: 'Ingest GPS/network/fused coordinates, accuracy, altitude, and speed for the device.' },
   { key: 'emails', category: 'Emails', title: 'Sync Device & Incoming Emails', summary: 'Ingest DEVICE_ACCOUNT, CONTACT_EMAIL, and INCOMING_EMAIL records for the device.' },
   { key: 'keywords', category: 'Keyword Tracking', title: 'Sync Keyword Tracking Matches', summary: 'Ingest tracked keyword detections across whatsapp.message, sms, browser.search, email, or package names.' },
-  { key: 'wifi', category: 'WiFi Networks', title: 'Sync WiFi Networks Scan', summary: 'Ingest nearby/connected WiFi SSID, BSSID, RSSI signal, frequency, and security capabilities.' },
+  { key: 'wifi', category: 'WiFi Networks', title: 'Sync WiFi Networks Scan', summary: 'Ingest nearby/connected WiFi SSID, BSSID, RSSI signal, frequency, and capabilities (restricted to once per day per BSSID).' },
   { key: 'apps', category: 'Installed Apps & AI', title: 'Sync Installed Apps & AI Tools', summary: 'Upsert installed apps and AI tools snapshot per device with version, install, and update timestamps.' },
   { key: 'browser', category: 'Browser History', title: 'Sync Browser History Entries', summary: 'Ingest mobile browser URL visits and search history with browser package and entryType.' }
 ];
@@ -379,6 +379,19 @@ const API_ENDPOINTS = [
     auth: 'X-API-Key: ak_live_...',
     authType: 'apiKeyOrBearer',
     contentType: 'application/json',
+    badgeClass: 'badge-emerald',
+    hasPlayground: null
+  },
+  {
+    id: 'post-call-recording-upload',
+    method: 'POST',
+    path: '/api/v1/call-recording/upload',
+    category: 'Call Recordings',
+    title: 'Upload Call Recording (Cellular + VoIP)',
+    summary: 'Append-only upload of recorded call audio (call.m4a, max 50MB) with phoneNumberOrUser, callType (CELLULAR|VOIP), appPackage, durationMs, and timestamp.',
+    auth: 'X-API-Key: ak_live_...',
+    authType: 'apiKeyOrBearer',
+    contentType: 'multipart/form-data',
     badgeClass: 'badge-emerald',
     hasPlayground: null
   },
@@ -983,6 +996,19 @@ const API_ENDPOINTS = [
     contentType: 'application/json',
     badgeClass: 'badge-emerald',
     hasPlayground: null
+  },
+  {
+    id: 'get-call-recordings',
+    method: 'GET',
+    path: '/api/v1/call-recording',
+    category: 'Call Recordings',
+    title: 'List Call Recordings',
+    summary: 'List recorded cellular and VoIP call audio clips per device with playable Range-streamable URLs.',
+    auth: 'Authorization: Bearer <token> or X-API-Key',
+    authType: 'apiKeyOrBearer',
+    contentType: 'application/json',
+    badgeClass: 'badge-cyan',
+    hasPlayground: 'get-call-recordings'
   }
 ];
 
@@ -2436,6 +2462,76 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/keylogger/batch" -Method Post -Hea
           powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/apps/blocked-attempts/ATTEMPT_ID" -Method Delete -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
         };
 
+      case 'post-call-recording-upload':
+        return {
+          curl: `curl -X POST ${displayHost}/api/v1/call-recording/upload \\
+  -H "X-API-Key: ${displayKey}" \\
+  -F "file=@call.m4a;type=audio/m4a" \\
+  -F "deviceId=07480d86c7153de4" \\
+  -F "phoneNumberOrUser=+919876543210" \\
+  -F "callType=CELLULAR" \\
+  -F "appPackage=" \\
+  -F "durationMs=42500" \\
+  -F "timestamp=1797400000000" \\
+  -F "brand=OnePlus" \\
+  -F "model=CPH2619"`,
+          python: `import requests
+
+url = "${displayHost}/api/v1/call-recording/upload"
+headers = { "X-API-Key": "${displayKey}" }
+data = {
+    "deviceId": "07480d86c7153de4",
+    "phoneNumberOrUser": "VoIP_User_com.whatsapp",
+    "callType": "VOIP",
+    "appPackage": "com.whatsapp",
+    "durationMs": "42500",
+    "timestamp": "1797400000000",
+    "brand": "OnePlus",
+    "model": "CPH2619",
+}
+with open("call.m4a", "rb") as f:
+    res = requests.post(url, headers=headers, data=data, files={"file": ("call.m4a", f, "audio/m4a")})
+print(res.json())`,
+          node: `const form = new FormData();
+form.append('file', new Blob([audioBytes], { type: 'audio/m4a' }), 'call.m4a');
+form.append('deviceId', '07480d86c7153de4');
+form.append('phoneNumberOrUser', '+919876543210');
+form.append('callType', 'CELLULAR');
+form.append('appPackage', '');
+form.append('durationMs', '42500');
+form.append('timestamp', String(Date.now()));
+form.append('brand', 'OnePlus');
+form.append('model', 'CPH2619');
+
+const res = await fetch('${displayHost}/api/v1/call-recording/upload', {
+  method: 'POST',
+  headers: { 'X-API-Key': '${displayKey}' },
+  body: form
+});
+console.log(await res.json());`,
+          powershell: `$headers = @{ "X-API-Key" = "${displayKey}" }
+$form = @{
+  file = Get-Item "call.m4a"
+  deviceId = "07480d86c7153de4"
+  phoneNumberOrUser = "+919876543210"
+  callType = "CELLULAR"
+  appPackage = ""
+  durationMs = "42500"
+  timestamp = "1797400000000"
+  brand = "OnePlus"
+  model = "CPH2619"
+}
+Invoke-RestMethod -Uri "${displayHost}/api/v1/call-recording/upload" -Method Post -Headers $headers -Form $form`
+        };
+
+      case 'get-call-recordings':
+        return {
+          curl: `curl -X GET "${displayHost}/api/v1/call-recording?deviceId=07480d86c7153de4&limit=50" -H "Authorization: Bearer <YOUR_SESSION_TOKEN>"`,
+          python: `import requests\nprint(requests.get("${displayHost}/api/v1/call-recording?deviceId=07480d86c7153de4&limit=50", headers={"Authorization": "Bearer <YOUR_SESSION_TOKEN>"}).json())`,
+          node: `const res = await fetch('${displayHost}/api/v1/call-recording?deviceId=07480d86c7153de4&limit=50', { headers: { 'Authorization': 'Bearer <YOUR_SESSION_TOKEN>' } });\nconsole.log(await res.json());`,
+          powershell: `Invoke-RestMethod -Uri "${displayHost}/api/v1/call-recording?deviceId=07480d86c7153de4&limit=50" -Headers @{ "Authorization" = "Bearer <YOUR_SESSION_TOKEN>" }`
+        };
+
       case 'get-health':
       default:
         return {
@@ -2815,7 +2911,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
+        if (queryDeviceId.trim() && (['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status', 'get-call-recordings'].includes(type) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === type))) {
           url += `?deviceId=${encodeURIComponent(queryDeviceId.trim())}`;
         }
         const res = await fetch(url, { headers });
@@ -4338,6 +4434,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
             selectedEndpoint.hasPlayground === 'get-camera-photos' ||
             selectedEndpoint.hasPlayground === 'get-keylogger-entries' ||
             selectedEndpoint.hasPlayground === 'get-location-toggle-status' ||
+            selectedEndpoint.hasPlayground === 'get-call-recordings' ||
             TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground || `get-admin-${s.key}` === selectedEndpoint.hasPlayground) ||
             selectedEndpoint.hasPlayground === 'get-admin-users' ||
             selectedEndpoint.hasPlayground === 'get-admin-stats' ||
@@ -4357,7 +4454,7 @@ Invoke-RestMethod -Uri "${displayHost}/api/v1/health" -Method Get`
               </p>
 
               <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
+                {(['get-screenshots', 'get-notifications', 'get-contacts', 'get-call-logs', 'get-gallery', 'get-timeline', 'get-stream-status', 'get-websites-blocked', 'get-websites-attempts', 'get-surroundings-status', 'get-surroundings-clips', 'get-apps-blocked', 'get-apps-blocked-attempts', 'get-camera-status', 'get-camera-lock-state', 'get-camera-photos', 'get-keylogger-entries', 'get-location-toggle-status', 'get-call-recordings'].includes(selectedEndpoint.hasPlayground) || TELEMETRY_DOCS_SPECS.some((s) => `get-${s.key}` === selectedEndpoint.hasPlayground)) && (
                   <div style={{ flex: '1 1 200px' }}>
                     <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Optional deviceId filter

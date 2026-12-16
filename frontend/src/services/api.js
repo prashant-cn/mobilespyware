@@ -808,6 +808,34 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ deviceId, action, ...(userId ? { userId } : {}) })
     });
+  },
+
+  // Call Recordings APIs
+  getCallRecordings: ({ deviceId = '', userId = '', callType = '', search = '', page = 1, limit = 100, isAdmin = false } = {}) => {
+    const params = new URLSearchParams({ page, limit });
+    if (deviceId) params.append('deviceId', deviceId);
+    if (userId) params.append('userId', userId);
+    if (callType) params.append('callType', callType);
+    if (search) params.append('search', search);
+    const endpoint = isAdmin ? '/admin/call-recording' : '/call-recording';
+    return request(`${endpoint}?${params.toString()}`);
+  },
+
+  deleteCallRecording: (id, isAdmin = false) =>
+    request(isAdmin ? `/admin/call-recording/${id}` : `/call-recording/${id}`, {
+      method: 'DELETE'
+    }),
+
+  adminDeleteAllCallRecordings: ({ userId = '', deviceId = '', callType = '', search = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (userId) params.append('userId', userId);
+    if (deviceId) params.append('deviceId', deviceId);
+    if (callType) params.append('callType', callType);
+    if (search) params.append('search', search);
+    const qs = params.toString();
+    return request(`/admin/call-recording${qs ? `?${qs}` : ''}`, {
+      method: 'DELETE'
+    });
   }
 };
 
@@ -822,7 +850,7 @@ export function getMediaUrl(url) {
     ? (localStorage.getItem('shotvault_token') || localStorage.getItem('token'))
     : null;
 
-  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/api/v1/surroundings/') || resolved.includes('/api/v1/camera/') || resolved.includes('/raw') || resolved.includes('/download') || resolved.includes('/audio'))) {
+  if (token && (resolved.includes('/api/v1/screenshots/') || resolved.includes('/api/v1/gallery/') || resolved.includes('/api/v1/stream/') || resolved.includes('/api/v1/surroundings/') || resolved.includes('/api/v1/camera/') || resolved.includes('/api/v1/call-recording/') || resolved.includes('/raw') || resolved.includes('/download') || resolved.includes('/audio'))) {
     if (!resolved.includes('token=')) {
       const separator = resolved.includes('?') ? '&' : '?';
       resolved = `${resolved}${separator}token=${encodeURIComponent(token)}`;

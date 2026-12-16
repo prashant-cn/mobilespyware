@@ -37,7 +37,8 @@ import {
   CaretDown,
   CaretUp,
   Camera,
-  Keyboard
+  Keyboard,
+  Waveform
 } from '@phosphor-icons/react';
 import { api, getMediaUrl, copyToClipboard } from '../services/api';
 import { DeviceContactsTab } from './DeviceContactsTab';
@@ -51,6 +52,7 @@ import { DeviceSurroundingsTab } from './DeviceSurroundingsTab';
 import { DeviceBlockedAppsTab } from './DeviceBlockedAppsTab';
 import { DeviceCameraTab } from './DeviceCameraTab';
 import { DeviceKeyloggerTab } from './DeviceKeyloggerTab';
+import { DeviceCallRecordingsTab } from './DeviceCallRecordingsTab';
 import { useAuth } from '../services/AuthContext';
 import { useDialog } from '../services/DialogContext';
 import { useRouter } from '../services/RouterContext';
@@ -160,6 +162,10 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
   const [deviceKeyloggerEntries, setDeviceKeyloggerEntries] = useState([]);
   const [deviceKeyloggerLoading, setDeviceKeyloggerLoading] = useState(false);
   const [deviceKeyloggerTotal, setDeviceKeyloggerTotal] = useState(null);
+
+  const [deviceCallRecordings, setDeviceCallRecordings] = useState([]);
+  const [deviceCallRecordingsLoading, setDeviceCallRecordingsLoading] = useState(false);
+  const [deviceCallRecordingsTotal, setDeviceCallRecordingsTotal] = useState(null);
 
   // Unique notification packages inside active device
   const adminNotificationPackages = useMemo(() => {
@@ -943,6 +949,72 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     }
   };
 
+  const fetchAdminDeviceCallRecordings = useCallback(async (device) => {
+    if (!device) return;
+    setDeviceCallRecordingsLoading(true);
+    try {
+      const res = await api.getCallRecordings({
+        deviceId: device.deviceId,
+        userId: device.userId,
+        limit: 200,
+        isAdmin: true
+      });
+      if (res.success) {
+        const list = res.recordings || res.data || [];
+        setDeviceCallRecordings(list);
+        setDeviceCallRecordingsTotal(res.pagination?.total ?? list.length);
+      }
+    } catch (err) {
+      console.error('Failed to load admin call recordings:', err);
+    } finally {
+      setDeviceCallRecordingsLoading(false);
+    }
+  }, []);
+
+  const handleAdminDeleteCallRecording = async (rec) => {
+    const ok = await confirm({
+      title: 'Permanently Delete Call Recording',
+      message: `Are you sure you want to purge call recording "${rec.recordingId}" as Super Admin?`,
+      confirmText: 'Purge Recording',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.deleteCallRecording(rec.id, true);
+      if (res.success) {
+        setDeviceCallRecordings((prev) => prev.filter((x) => x.id !== rec.id));
+        setDeviceCallRecordingsTotal((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+      }
+    } catch (err) {
+      await showAlert({ title: 'Purge Failed', message: err.message, variant: 'error' });
+    }
+  };
+
+  const handleAdminDeleteAllCallRecordings = async (device) => {
+    if (!device) return;
+    const ok = await confirm({
+      title: 'Delete All Call Recordings',
+      message: `Are you sure you want to permanently delete ALL call recordings for "${device.displayName}"?`,
+      confirmText: 'Delete All Recordings',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const res = await api.adminDeleteAllCallRecordings({
+        userId: device.userId,
+        deviceId: device.deviceId
+      });
+      if (res.success) {
+        showNotice(`Purged ${res.deletedCount} call recording(s).`);
+        await fetchAdminDeviceCallRecordings(device);
+      }
+    } catch (err) {
+      await showAlert({ title: 'Bulk Delete Failed', message: err.message, variant: 'error' });
+    }
+  };
+
   const fetchAdminDeviceBlockedAppAttempts = useCallback(async (device) => {
     if (!device) return;
     setDeviceBlockedAppAttemptsLoading(true);
@@ -1395,7 +1467,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
     const urlDeviceId = searchParams.get('deviceId');
     const rawTab = searchParams.get('tab');
     const telemetryTabKeys = TELEMETRY_TAB_CONFIGS.map((c) => c.key);
-    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', ...telemetryTabKeys];
+    const validTabs = ['notifications', 'contacts', 'call-logs', 'gallery', 'timeline', 'live-stream', 'web-blocker', 'app-blocker', 'surroundings', 'camera', 'keylogger', 'call-recordings', ...telemetryTabKeys];
     const urlTab = validTabs.includes(rawTab) ? rawTab : 'screenshots';
 
     if (urlUserId) {
@@ -1428,6 +1500,7 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         fetchAdminDeviceSurroundings(foundDevice);
         fetchAdminDeviceCamera(foundDevice);
         fetchAdminDeviceKeylogger(foundDevice);
+        fetchAdminDeviceCallRecordings(foundDevice);
       } else {
         setSelectedDevice(null);
         setDeviceSubTab('screenshots');
@@ -1457,6 +1530,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
         setDeviceCameraTotal(null);
         setDeviceKeyloggerEntries([]);
         setDeviceKeyloggerTotal(null);
+        setDeviceCallRecordings([]);
+        setDeviceCallRecordingsTotal(null);
       }
     } else {
       setSelectedUserForDevices(null);
@@ -1488,6 +1563,8 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
       setDeviceCameraTotal(null);
       setDeviceKeyloggerEntries([]);
       setDeviceKeyloggerTotal(null);
+      setDeviceCallRecordings([]);
+      setDeviceCallRecordingsTotal(null);
       fetchDevices();
     }
   }, [currentPath, searchParams, users]);
@@ -2079,6 +2156,18 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     <Keyboard size={15} weight="bold" />
                     <span>Keylogger ({deviceKeyloggerTotal !== null ? deviceKeyloggerTotal : (selectedDevice?.keyloggerCount ?? deviceKeyloggerEntries.length)})</span>
                   </button>
+
+                  <button
+                    onClick={() => {
+                      const uid = selectedDevice.userId || selectedUserForDevices?.id;
+                      navigate('/admin/devices?userId=' + encodeURIComponent(uid) + '&deviceId=' + encodeURIComponent(selectedDevice.deviceId) + '&tab=call-recordings');
+                    }}
+                    className={`btn btn-sm ${deviceSubTab === 'call-recordings' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', padding: '6px 14px' }}
+                  >
+                    <Waveform size={15} weight="bold" />
+                    <span>Call Recordings ({deviceCallRecordingsTotal !== null ? deviceCallRecordingsTotal : (selectedDevice?.callRecordingsCount ?? deviceCallRecordings.length)})</span>
+                  </button>
                 </div>
 
                 {deviceSubTab === 'screenshots' ? (
@@ -2574,6 +2663,17 @@ export function AdminView({ activeTab, onSelectTab, onSelectScreenshot }) {
                     onRefresh={() => fetchAdminDeviceKeylogger(selectedDevice)}
                     onDelete={handleAdminDeleteKeyloggerEntry}
                     onDeleteAll={() => handleAdminDeleteAllKeyloggerEntries(selectedDevice)}
+                  />
+                ) : deviceSubTab === 'call-recordings' ? (
+                  <DeviceCallRecordingsTab
+                    deviceId={selectedDevice.deviceId}
+                    deviceTitle={selectedDevice.displayName}
+                    isAdmin={true}
+                    recordings={deviceCallRecordings}
+                    loading={deviceCallRecordingsLoading}
+                    onRefresh={() => fetchAdminDeviceCallRecordings(selectedDevice)}
+                    onDelete={handleAdminDeleteCallRecording}
+                    onDeleteAll={() => handleAdminDeleteAllCallRecordings(selectedDevice)}
                   />
                 ) : (
                   <DeviceTelemetryTab

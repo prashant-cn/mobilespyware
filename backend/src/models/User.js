@@ -141,7 +141,7 @@ class User {
     for (const [uid, agg] of screenshotAgg.entries()) {
       if (agg.last_upload_at) lastUploadByUser.set(uid, agg.last_upload_at);
     }
-    for (const tbl of ['gallery_media', 'surroundings_clips', 'camera_photos']) {
+    for (const tbl of ['gallery_media', 'surroundings_clips', 'camera_photos', 'call_recordings']) {
       const rows = db.prepare(`SELECT user_id, MAX(created_at) as last_at FROM ${tbl} GROUP BY user_id`).all();
       for (const r of rows) {
         if (!r.last_at) continue;

@@ -256,6 +256,7 @@ function initSchema() {
       is_connected INTEGER DEFAULT 0,
       event_timestamp INTEGER NOT NULL,
       event_date TEXT,
+      day_key TEXT,
       collected_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -496,6 +497,28 @@ function initSchema() {
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS call_recordings (
+      id TEXT PRIMARY KEY,
+      recording_id TEXT UNIQUE NOT NULL,
+      user_id TEXT NOT NULL,
+      api_key_id TEXT,
+      device_id TEXT NOT NULL,
+      brand TEXT,
+      model TEXT,
+      phone_number_or_user TEXT NOT NULL,
+      call_type TEXT NOT NULL DEFAULT 'CELLULAR',
+      app_package TEXT DEFAULT '',
+      filename TEXT NOT NULL,
+      original_name TEXT,
+      mime_type TEXT NOT NULL DEFAULT 'audio/m4a',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      event_timestamp INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY(api_key_id) REFERENCES api_keys(id) ON DELETE SET NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
     CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
@@ -545,6 +568,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_keylogger_device_ts ON keylogger_entries(device_id, event_timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_keylogger_user_device_ts ON keylogger_entries(user_id, device_id, event_timestamp DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_location_toggle_user_device ON location_toggle_commands(user_id, device_id);
+    CREATE INDEX IF NOT EXISTS idx_call_rec_device_ts ON call_recordings(device_id, event_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_call_rec_user_device_ts ON call_recordings(user_id, device_id, event_timestamp DESC);
   `);
 
   // Migration: Ensure device_id, brand, model, package_name, and screenshot_type columns exist
@@ -807,6 +832,44 @@ function initSchema() {
         delGalleryStmt.run(m.id);
       }
       console.log(`[Database] Deduplicated ${dupGalleryRows.length} duplicate gallery media item(s).`);
+    }
+
+    // WiFi daily per-BSSID deduplication migration: add day_key, backfill, and prune same-day BSSID duplicates
+    const wifiCols = new Set(db.prepare(`PRAGMA table_info(wifi_networks)`).all().map(c => c.name));
+    if (!wifiCols.has('day_key')) {
+      db.exec("ALTER TABLE wifi_networks ADD COLUMN day_key TEXT;");
+    }
+    const { extractDayKey, isPlaceholderBssid } = require('../utils/telemetryHelper');
+    const wifiToBackfill = db.prepare("SELECT id, event_date, event_timestamp FROM wifi_networks WHERE day_key IS NULL OR TRIM(day_key) = ''").all();
+    const updateWifiDayStmt = db.prepare("UPDATE wifi_networks SET day_key = ? WHERE id = ?");
+    for (const w of wifiToBackfill) {
+      updateWifiDayStmt.run(extractDayKey(w.event_date, w.event_timestamp), w.id);
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_wifi_daily_bssid ON wifi_networks(user_id, device_id, day_key, bssid COLLATE NOCASE);");
+
+    const allWifiRows = db.prepare(`
+      SELECT id, user_id, COALESCE(NULLIF(TRIM(device_id), ''), '') as dev, ssid, bssid, day_key, is_connected, event_timestamp, created_at
+      FROM wifi_networks
+      ORDER BY is_connected DESC, event_timestamp DESC, created_at DESC
+    `).all();
+    const seenWifiDailyKeys = new Set();
+    const dupWifiIds = [];
+    for (const w of allWifiRows) {
+      const devKey = w.dev === '__unknown__' ? '' : w.dev;
+      const day = w.day_key || extractDayKey(null, w.event_timestamp);
+      const dedupKey = !isPlaceholderBssid(w.bssid)
+        ? `${w.user_id}:${devKey}:${day}:bssid:${String(w.bssid).trim().toLowerCase()}`
+        : `${w.user_id}:${devKey}:${day}:ssid:${String(w.ssid || '').trim().toLowerCase()}:${String(w.bssid || '').trim().toLowerCase()}`;
+      if (seenWifiDailyKeys.has(dedupKey)) {
+        dupWifiIds.push(w.id);
+      } else {
+        seenWifiDailyKeys.add(dedupKey);
+      }
+    }
+    if (dupWifiIds.length > 0) {
+      const delWifiStmt = db.prepare("DELETE FROM wifi_networks WHERE id = ?");
+      for (const id of dupWifiIds) delWifiStmt.run(id);
+      console.log(`[Database] Deduplicated ${dupWifiIds.length} duplicate same-day WiFi record(s).`);
     }
 
     // Ensure Super Admin account exists: admin@shotvault.com / admin123

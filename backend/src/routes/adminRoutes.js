@@ -13,6 +13,7 @@ const CameraController = require('../controllers/cameraController');
 const KeyloggerController = require('../controllers/keyloggerController');
 const LocationToggleController = require('../controllers/locationToggleController');
 const AppsBlockController = require('../controllers/appsBlockController');
+const CallRecordingController = require('../controllers/callRecordingController');
 const { createTelemetryController } = require('../controllers/telemetryController');
 
 // Super Admin Endpoints
@@ -97,5 +98,10 @@ router.delete('/camera/photos/:id', CameraController.deletePhoto);
 router.get('/keylogger/entries', KeyloggerController.adminListEntries);
 router.delete('/keylogger/entries', KeyloggerController.adminDeleteManyEntries);
 router.delete('/keylogger/entries/:id', KeyloggerController.deleteEntry);
+
+// Call Recordings Admin controls
+router.get('/call-recording', CallRecordingController.adminList);
+router.delete('/call-recording', CallRecordingController.adminDeleteMany);
+router.delete('/call-recording/:id', CallRecordingController.delete);
 
 module.exports = router;
